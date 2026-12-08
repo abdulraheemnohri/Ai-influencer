@@ -10,7 +10,8 @@ PulseCraft is a full-stack **Next.js 15 App Router** application fronted by a cu
 Browser / Android Chrome / Tablet / Desktop (1440px+)
    ├── HTTP/HTTPS ──▶ server.ts (Port 3000) ──▶ Next.js 15 App Router
    │                      ├── /api/ai/*          (Gemini + Multi-Provider Router + Decisions API)
-   │                      ├── /api/scheduler/*   (Server Queue Store, 4-Stage Simulator, Publish Engine)
+   │                      ├── /api/scheduler/*   (Server Queue Store, Peak Optimizer, Live/Manual Publish Engine)
+   │                      ├── /api/settings      (Persistent Workspace Config & Guardrails)
    │                      ├── /api/auth/*        (OAuth 2.0 + PKCE + Secret Status Inspector)
    │                      ├── /api/workflows/*   (Multi-Step Automation Pipeline Runner)
    │                      ├── /api/workspace/*   (Google Workspace 1P Integrations)
@@ -27,11 +28,11 @@ Browser / Android Chrome / Tablet / Desktop (1440px+)
   - **Mobile (`412px`)**: Framed Android Material 3 bottom bar (`58px` height, 5 slots) + slide-up sheet menu for all 12 studio modules and 10 platforms.
   - **Tablet (`840px`)**: Compact vertical navigation rail + dual-column workspace layout.
   - **PC (`1440px+`)**: Full persistent sidebar + 3-zone top bar + wide multi-column canvas.
-- **Configuration & Docs Dock (`ConfigurationDock.tsx`)**: Collapsible slide-over drawer accessible from the desktop sidebar, tablet rail, desktop dock launcher, and Android menu for instant theme/platform/layout switching, copyable install commands, env readiness checks, and built-in documentation.
+- **Configuration & Project Control Dock (`ConfigurationDock.tsx`)**: Collapsible slide-over drawer accessible from the desktop sidebar, tablet rail, desktop dock launcher, and Android menu for workspace settings & guardrails, JSON backup/import, missing OAuth Client ID/Secret & AI Provider warning indicators, and copyable self-hosted installation runbooks.
 
 ---
 
-## 3. Scheduler, Simulation & Collision Engine
+## 3. Scheduler, Peak Optimizer & Collision Engine
 
 ### Core Message Repurposing (`lib/content-repurposer.ts` & `/api/ai/repurpose`)
 Takes one core message and produces native format variations:
@@ -40,15 +41,15 @@ Takes one core message and produces native format variations:
 - **LinkedIn**: Structured executive thought-leadership framing with line breaks and 3 industry footer tags.
 - Plus tailored specs for **TikTok, YouTube, Facebook, Threads, Pinterest, Snapchat, and Reddit** (with deterministic fallback when external AI keys are offline).
 
-### Peak Traffic Simulation (`lib/schedule-engine.ts` & `/api/scheduler/simulate`)
-Runs a **4-Stage Logic Flow**:
-1. **Queue Ingestion & Ordering**: Chronological sort across selected timezone & cadence (`prime`, `balanced`, `high`).
+### Peak Traffic Optimizer & Readiness Audit (`lib/schedule-engine.ts` & `/api/scheduler/optimize`)
+Runs a **4-Stage Pipeline**:
+1. **Queue Ordering & Collision Check**: Chronological sort across selected timezone & cadence (`prime`, `balanced`, `high`).
 2. **Peak Traffic Slot Scoring**: Evaluates current `scheduledAt` vs platform peak curves (`PEAK_TRAFFIC_PATTERNS`) on a `42–99` scale.
 3. **Platform Auth & Rate-Cap Gate**: Checks `PlatformAuthRecord` (`Connected (OAuth)`, `Delegated Workspace`, `Needs App Keys`, `Revoked`), approval policy (`Auto-Queue`, `Require Approval`, `Read-Only Monitor`), and `dailyPostCap`.
-4. **Queue Dispatch Readiness**: Marks each queued post `Auto-Publish Ready`, `Awaiting Approval`, `Rate Cap Deferred`, `Blocked by Policy`, or `Already Published`.
+4. **Live Dispatch Readiness**: Marks each queued post `Ready for Live Dispatch`, `Awaiting Approval`, `Rate Cap Deferred`, `Blocked by Policy`, or `Already Published`.
 
 ### Same-Time Collision Flagging & Staggering (`detectScheduleCollisions` & `autoStaggerScheduleConflicts`)
-- Runs reactively on the scheduled queue in `SchedulerPanel.tsx`.
+- Runs reactively on the scheduled queue in `SchedulerPanel.tsx` (controlled by `projectConfig.autoFlagCollisions`).
 - **Exact Conflict**: Flags any 2+ active (non-`Published`) posts scheduled on the exact same `platform` and minute (`YYYY-MM-DDTHH:mm`).
 - **Tight Spacing**: Flags posts on the same `platform` closer than `PEAK_TRAFFIC_PATTERNS[platform].minSpacingMinutes`.
 - **Stagger Suggestions**: Computes a conflict-free `suggestedStaggerAt` slot prioritizing the platform's secondary/primary peak window and minimum spacing buffer, resolvable per post (`Move to ...`) or globally (`Auto-Stagger All Conflicts`).

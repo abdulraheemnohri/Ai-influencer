@@ -29,14 +29,17 @@ Generates categorized hashtag suggestions (`Niche`, `Discovery`, `Brand`) and ru
 ### `GET | POST /api/scheduler/queue`
 Reads or synchronizes the multi-platform queue on the backend store (`sync`, `add`, `update`, `remove`).
 
-### `POST /api/scheduler/simulate`
-Runs the 4-stage schedule simulation and computes optimal peak-traffic slots.
-- **Body**: `{ posts: ScheduledPost[], platformAuths?: PlatformAuthRecord[], timezone?: string, cadence?: 'prime' | 'balanced' | 'high', startDate?: string }`
-- **Response**: `{ simulation: ScheduleSimulationResult }`
+### `GET | POST /api/scheduler/optimize`
+Computes optimal peak-traffic windows across the queue and runs a 4-stage live dispatch readiness audit (`ScheduleOptimizationResult`). Optionally applies optimized slots directly to the backend queue when `applyToQueue: true`.
+- **Body**: `{ posts?: ScheduledPost[], platformAuths?: PlatformAuthRecord[], timezone?: string, cadence?: 'prime' | 'balanced' | 'high', startDate?: string, applyToQueue?: boolean }`
+- **Response**: `{ optimization: ScheduleOptimizationResult, posts?: ScheduledPost[] }`
 
 ### `POST /api/scheduler/publish`
-Executes queue dispatch in `simulate` or `live` mode against Platform Auth status, approval modes, and daily post caps, recording audit logs (`PublishLogEntry[]`).
-- **Body**: `{ mode: 'simulate' | 'live', postId?: string, posts?: ScheduledPost[], platformAuths?: PlatformAuthRecord[] }`
+Executes queue dispatch in `live` (OAuth 2.0 HTTP dispatch) or `manual` (creator-confirmed publication) mode against Platform Auth status, approval modes, and daily post caps, recording audit logs (`PublishLogEntry[]`).
+- **Body**: `{ mode: 'live' | 'manual', postId?: string, posts?: ScheduledPost[], platformAuths?: PlatformAuthRecord[] }`
+
+### `GET | PUT | POST | DELETE /api/settings`
+Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspace name, creator handle, timezone, cadence, collision flags, decision gates, daily cap enforcement, and readiness threshold).
 
 ---
 

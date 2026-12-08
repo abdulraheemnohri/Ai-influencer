@@ -6,9 +6,9 @@ import {
   type ScheduleCollisionInfo,
   type ScheduleCollisionReport,
   type ScheduledPost,
+  type ScheduleOptimizationItem,
+  type ScheduleOptimizationResult,
   type SchedulerCadence,
-  type ScheduleSimulationResult,
-  type SimulatedScheduleItem,
   type SocialPlatform,
 } from '@/lib/studio-types';
 
@@ -267,13 +267,13 @@ export function suggestOptimalPostingTimes(params: {
   });
 }
 
-export function simulatePostingSchedule(params: {
+export function optimizeAndAuditSchedule(params: {
   posts: ScheduledPost[];
   platformAuths?: PlatformAuthRecord[];
   timezone?: string;
   cadence?: SchedulerCadence;
   startDate?: string;
-}): ScheduleSimulationResult {
+}): ScheduleOptimizationResult {
   const posts = Array.isArray(params.posts) ? params.posts : [];
   const auths =
     Array.isArray(params.platformAuths) && params.platformAuths.length > 0
@@ -283,7 +283,7 @@ export function simulatePostingSchedule(params: {
   const cadence: SchedulerCadence = params.cadence || 'balanced';
   const startDate = params.startDate?.slice(0, 10) || '2026-12-09';
 
-  // Sort chronologically first so rate caps and slot spacing simulate realistic queue execution
+  // Sort chronologically so rate caps and slot spacing reflect real queue execution order
   const sortedPosts = [...posts].sort((a, b) =>
     (a.scheduledAt || '').localeCompare(b.scheduledAt || '')
   );
@@ -292,7 +292,7 @@ export function simulatePostingSchedule(params: {
   const lastAssignedByPlatform = new Map<SocialPlatform, number>();
   const startParts = parseIsoParts(`${startDate}T09:00`);
 
-  const items: SimulatedScheduleItem[] = [];
+  const items: ScheduleOptimizationItem[] = [];
   let readyToPublishCount = 0;
   let approvalHoldCount = 0;
   let blockedCount = 0;
@@ -304,7 +304,6 @@ export function simulatePostingSchedule(params: {
       auths.find((a) => a.platform === post.platform) ||
       DEFAULT_PLATFORM_AUTHS.find((a) => a.platform === post.platform)!;
 
-    // Pick conflict-free optimal slot respecting minimum platform spacing and daily rate caps
     let dayOffset = cadence === 'high' ? 0 : Math.floor(idx / 3);
     const useSecondary = cadence === 'high' && idx % 2 === 1;
     let optDate = new Date(
@@ -349,7 +348,7 @@ export function simulatePostingSchedule(params: {
       `Peak Curve: ${profile.peakHoursLabel} (${optimalTrafficScore}/100 traffic score)`,
     ];
 
-    let verdict: SimulatedScheduleItem['verdict'];
+    let verdict: ScheduleOptimizationItem['verdict'];
 
     if (post.status === 'Published') {
       verdict = 'Already Published';
@@ -379,7 +378,7 @@ export function simulatePostingSchedule(params: {
         `Approval Gate: Mark "Ready" or switch ${auth.platform} to Auto-Queue in Platform Auth.`
       );
     } else {
-      verdict = 'Auto-Publish Ready';
+      verdict = 'Ready for Live Dispatch';
       readyToPublishCount += 1;
       stepNotes.push(
         `Auth Verified (${auth.status} · ${auth.approvalMode} · ${usedCount}/${dailyCapLimit} daily cap).`
@@ -419,9 +418,9 @@ export function simulatePostingSchedule(params: {
       ? Math.round(items.reduce((sum, i) => sum + i.optimalTrafficScore, 0) / items.length)
       : 0;
 
-  const stages: ScheduleSimulationResult['stages'] = [
+  const stages: ScheduleOptimizationResult['stages'] = [
     {
-      stage: '1. Queue Ingestion & Ordering',
+      stage: '1. Queue Ordering & Collision Check',
       status: posts.length > 0 ? 'passed' : 'attention',
       detail: `${posts.length} post(s) sorted chronologically for ${timezone} (${cadence} cadence).`,
     },
@@ -439,11 +438,11 @@ export function simulatePostingSchedule(params: {
       detail: `${readyToPublishCount} ready for dispatch · ${approvalHoldCount} awaiting approval or cap · ${blockedCount} blocked by policy.`,
     },
     {
-      stage: '4. Queue Dispatch Readiness',
+      stage: '4. Live Queue Dispatch Readiness',
       status: readyToPublishCount > 0 ? 'passed' : blockedCount > 0 ? 'blocked' : 'attention',
       detail:
         readyToPublishCount > 0
-          ? `${readyToPublishCount} scheduled post(s) cleared for simulated or live queue execution.`
+          ? `${readyToPublishCount} scheduled post(s) cleared for live OAuth dispatch or manual confirmation.`
           : 'Promote queued posts to Ready or authorize blocked platforms to dispatch.',
     },
   ];

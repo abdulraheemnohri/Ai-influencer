@@ -26,6 +26,7 @@ import {
   Monitor,
   Smartphone,
   Tablet,
+  AlertTriangle,
 } from 'lucide-react';
 import DashboardPanel from '@/components/DashboardPanel';
 import StrategyCopilotPanel from '@/components/StrategyCopilotPanel';
@@ -47,6 +48,7 @@ import {
   DEFAULT_COMMENTS,
   DEFAULT_NOTES,
   DEFAULT_PLATFORM_AUTHS,
+  DEFAULT_PROJECT_CONFIG,
   DEFAULT_SCHEDULED_POSTS,
   DEFAULT_WORKFLOWS,
   PLATFORMS,
@@ -55,6 +57,7 @@ import {
   type CampaignDraft,
   type CreatorNote,
   type PlatformAuthRecord,
+  type ProjectControlConfig,
   type ScheduledPost,
   type ScreenViewMode,
   type SocialComment,
@@ -72,6 +75,7 @@ const AUTH_STORAGE_KEY = 'pulsecraft_platform_auths_v1';
 const WORKFLOWS_STORAGE_KEY = 'pulsecraft_workflows_v1';
 const PROVIDER_STORAGE_KEY = 'pulsecraft_default_provider_v1';
 const THEME_STORAGE_KEY = 'pulsecraft_theme_v1';
+const PROJECT_CONFIG_STORAGE_KEY = 'pulsecraft_project_config_v1';
 
 const NAV_ITEMS: Array<{
   id: StudioTab;
@@ -196,19 +200,36 @@ export default function InfluencerStudioApp() {
     providerId: AiProviderId;
     modelId: string;
   }>({ providerId: 'gemini-free', modelId: 'gemini-4-hydrogen' });
+  const [projectConfig, setProjectConfig] = useState<ProjectControlConfig>(
+    DEFAULT_PROJECT_CONFIG
+  );
   const [mediaPromptSeed, setMediaPromptSeed] = useState<string>('');
   const [schedulerIdeaSeed, setSchedulerIdeaSeed] = useState<string>('');
   const [androidMenuOpen, setAndroidMenuOpen] = useState(false);
   const [configDockOpen, setConfigDockOpen] = useState(false);
   const [envBadge, setEnvBadge] = useState<string | null>(null);
+  const [missingEnvCount, setMissingEnvCount] = useState<number>(0);
 
   useEffect(() => {
     let active = true;
     Promise.resolve().then(async () => {
       try {
-        const res = await fetch('/api/auth/platforms');
-        if (!res.ok || !active) return;
-        const data = (await res.json()) as {
+        const [authRes, settingsRes] = await Promise.all([
+          fetch('/api/auth/platforms'),
+          fetch('/api/settings'),
+        ]);
+
+        if (settingsRes.ok && active) {
+          const sData = (await settingsRes.json()) as {
+            config?: ProjectControlConfig;
+          };
+          if (sData.config) {
+            setProjectConfig((prev) => ({ ...prev, ...sData.config }));
+          }
+        }
+
+        if (!authRes.ok || !active) return;
+        const data = (await authRes.json()) as {
           platforms?: Array<{
             clientIdConfigured?: boolean;
             clientSecretConfigured?: boolean;
@@ -224,17 +245,25 @@ export default function InfluencerStudioApp() {
               (p.clientSecretConfigured ? 1 : 0),
             0
           ) || 0;
+        const missingPlatformPairs =
+          data.platforms?.filter(
+            (p) => !p.clientIdConfigured || !p.clientSecretConfigured
+          ).length || 0;
+
         const seenAi = new Set<string>();
         let aiTotal = 0;
         let aiReady = 0;
+        let missingAiKeys = 0;
         for (const item of data.aiProviderSecrets || []) {
           if (seenAi.has(item.envVar)) continue;
           seenAi.add(item.envVar);
           aiTotal += 1;
           if (item.configured) aiReady += 1;
+          else missingAiKeys += 1;
         }
         if (active && oauthTotal + aiTotal > 0) {
           setEnvBadge(`${oauthReady + aiReady}/${oauthTotal + aiTotal}`);
+          setMissingEnvCount(missingPlatformPairs + missingAiKeys);
         }
       } catch {
         // ignore metadata check failure
@@ -337,6 +366,13 @@ export default function InfluencerStudioApp() {
             setDefaultProvider(parsed);
           }
         }
+        const savedProjectConfig = localStorage.getItem(PROJECT_CONFIG_STORAGE_KEY);
+        if (savedProjectConfig) {
+          const parsed = JSON.parse(savedProjectConfig) as Partial<ProjectControlConfig>;
+          if (parsed && typeof parsed === 'object') {
+            setProjectConfig((prev) => ({ ...prev, ...parsed }));
+          }
+        }
       } catch {
         // ignore storage read errors
       }
@@ -430,6 +466,165 @@ export default function InfluencerStudioApp() {
     }
   };
 
+  const persistProjectConfig = (patch: Partial<ProjectControlConfig>) => {
+    setProjectConfig((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(PROJECT_CONFIG_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      void fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      }).catch(() => {});
+      return next;
+    });
+  };
+
+  const handleSyncServerState = async (): Promise<{
+    ok: boolean;
+    message: string;
+  }> => {
+    try {
+      const [settingsRes, queueRes] = await Promise.all([
+        fetch('/api/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(projectConfig),
+        }),
+        fetch('/api/scheduler/queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'sync', posts: scheduledPosts }),
+        }),
+      ]);
+      if (!settingsRes.ok || !queueRes.ok) {
+        return {
+          ok: false,
+          message: 'Partial sync error: verify backend server availability.',
+        };
+      }
+      return {
+        ok: true,
+        message: `Synced ${scheduledPosts.length} queue posts & project settings to server.`,
+      };
+    } catch {
+      return { ok: false, message: 'Network error syncing workspace to server.' };
+    }
+  };
+
+  const handleExportProjectBackup = () => {
+    const bundle = {
+      exportedAt: new Date().toISOString(),
+      version: 1,
+      projectConfig,
+      platform,
+      theme,
+      brandVoice,
+      defaultProvider,
+      campaigns,
+      notes,
+      comments,
+      scheduledPosts,
+      platformAuths,
+      workflows,
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+      type: 'application/json;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(projectConfig.workspaceName || 'pulsecraft')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')}-backup.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportProjectBackup = async (
+    file: File
+  ): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object') {
+        return { ok: false, message: 'Invalid backup JSON file.' };
+      }
+
+      if (parsed.projectConfig && typeof parsed.projectConfig === 'object') {
+        persistProjectConfig(parsed.projectConfig as Partial<ProjectControlConfig>);
+      }
+      if (typeof parsed.brandVoice === 'string' && parsed.brandVoice.trim()) {
+        persistVoice(parsed.brandVoice);
+      }
+      if (
+        typeof parsed.platform === 'string' &&
+        PLATFORMS.includes(parsed.platform as SocialPlatform)
+      ) {
+        setPlatform(parsed.platform as SocialPlatform);
+      }
+      if (Array.isArray(parsed.campaigns)) {
+        persistCampaigns(parsed.campaigns as CampaignDraft[]);
+      }
+      if (Array.isArray(parsed.notes)) {
+        persistNotes(parsed.notes as CreatorNote[]);
+      }
+      if (Array.isArray(parsed.comments)) {
+        persistComments(parsed.comments as SocialComment[]);
+      }
+      if (Array.isArray(parsed.scheduledPosts)) {
+        persistScheduledPosts(parsed.scheduledPosts as ScheduledPost[]);
+        void fetch('/api/scheduler/queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'sync',
+            posts: parsed.scheduledPosts,
+          }),
+        }).catch(() => {});
+      }
+      if (Array.isArray(parsed.platformAuths)) {
+        persistPlatformAuths(parsed.platformAuths as PlatformAuthRecord[]);
+      }
+      if (Array.isArray(parsed.workflows)) {
+        persistWorkflows(parsed.workflows as WorkflowDefinition[]);
+      }
+      return { ok: true, message: 'Imported workspace backup successfully.' };
+    } catch {
+      return { ok: false, message: 'Failed to parse backup JSON file.' };
+    }
+  };
+
+  const handleResetWorkspaceDefaults = async () => {
+    setProjectConfig(DEFAULT_PROJECT_CONFIG);
+    persistVoice(
+      'Editorial, high-craft creator voice with concise storytelling'
+    );
+    persistCampaigns(DEFAULT_CAMPAIGNS);
+    persistNotes(DEFAULT_NOTES);
+    persistComments(DEFAULT_COMMENTS);
+    persistScheduledPosts(DEFAULT_SCHEDULED_POSTS);
+    persistPlatformAuths(DEFAULT_PLATFORM_AUTHS);
+    persistWorkflows(DEFAULT_WORKFLOWS);
+    persistDefaultProvider('gemini-free', 'gemini-4-hydrogen');
+    try {
+      localStorage.removeItem(PROJECT_CONFIG_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    await Promise.all([
+      fetch('/api/settings', { method: 'DELETE' }).catch(() => {}),
+      fetch('/api/scheduler/queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync', posts: DEFAULT_SCHEDULED_POSTS }),
+      }).catch(() => {}),
+    ]);
+  };
+
   const handleQueueGeneratedVariants = (variants: AdaptedPostVariant[]) => {
     const batch: ScheduledPost[] = variants.map((variant) => ({
       id: `sched-${crypto.randomUUID().slice(0, 8)}`,
@@ -495,14 +690,14 @@ export default function InfluencerStudioApp() {
     <div className="flex h-full flex-col justify-between bg-white dark:bg-[#0B1120]/90 backdrop-blur-xl border-r border-slate-200 dark:border-slate-800/80 p-5 overflow-y-auto">
       <div className="space-y-5">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-            PulseCraft
+          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 truncate">
+            {projectConfig.workspaceName || 'PulseCraft'}
           </span>
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={`Switch to ${theme === 'dark' ? 'daylight' : 'dark'} theme`}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
           >
             {theme === 'dark' ? (
               <Sun className="h-3.5 w-3.5" />
@@ -536,8 +731,11 @@ export default function InfluencerStudioApp() {
                   </span>
                 )}
                 {item.id === 'settings' && envBadge && (
-                  <span className="text-[11px] font-mono tabular-nums text-indigo-700 dark:text-indigo-300">
-                    {envBadge}
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-indigo-700 dark:text-indigo-300">
+                    {missingEnvCount > 0 && (
+                      <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                    )}
+                    <span>{envBadge}</span>
                   </span>
                 )}
               </button>
@@ -574,15 +772,23 @@ export default function InfluencerStudioApp() {
           onClick={() => setConfigDockOpen(true)}
           className="w-full min-h-[38px] flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
         >
-          <span className="flex items-center gap-2">
-            <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-            <span>Config &amp; Docs Dock</span>
+          <span className="flex items-center gap-2 min-w-0">
+            <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span className="truncate">Control Dock</span>
           </span>
-          {collisionSummary.exactConflictCount > 0 && (
-            <span className="font-mono text-[11px] tabular-nums text-amber-600 dark:text-amber-300">
-              {collisionSummary.exactConflictCount} conflict
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0">
+            {missingEnvCount > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-300 font-semibold">
+                <AlertTriangle className="h-3 w-3" />
+                <span>{missingEnvCount}</span>
+              </span>
+            )}
+            {collisionSummary.exactConflictCount > 0 && (
+              <span className="text-amber-600 dark:text-amber-300">
+                {collisionSummary.exactConflictCount} conflict
+              </span>
+            )}
+          </span>
         </button>
 
         <div className="flex items-center gap-3">
@@ -598,7 +804,7 @@ export default function InfluencerStudioApp() {
           </div>
           <div className="min-w-0">
             <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Creator Studio
+              {projectConfig.creatorHandle}
             </p>
             <p className="truncate text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               {scheduledPosts.length} queued · {pendingInboxCount} inbox
@@ -680,7 +886,7 @@ export default function InfluencerStudioApp() {
             <button
               type="button"
               onClick={() => setConfigDockOpen(true)}
-              aria-label="Open configuration and docs dock"
+              aria-label="Open project configuration dock"
               className="min-h-[44px] w-full flex flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <SlidersHorizontal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
@@ -723,7 +929,7 @@ export default function InfluencerStudioApp() {
 
             <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0 truncate">
               <span className="font-display font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-                PulseCraft
+                {projectConfig.workspaceName || 'PulseCraft'}
               </span>
               <span aria-hidden="true">/</span>
               <span className="truncate font-medium text-slate-700 dark:text-slate-200">
@@ -863,6 +1069,7 @@ export default function InfluencerStudioApp() {
                   brandVoice={brandVoice}
                   initialIdea={schedulerIdeaSeed}
                   platformAuths={platformAuths}
+                  projectConfig={projectConfig}
                   onJumpToWorkspace={() => setActiveTab('workspace')}
                   onJumpToAuth={() => setActiveTab('auth')}
                 />
@@ -935,6 +1142,12 @@ export default function InfluencerStudioApp() {
                   defaultProviderId={defaultProvider.providerId}
                   defaultModelId={defaultProvider.modelId}
                   onSelectDefaultProvider={persistDefaultProvider}
+                  projectConfig={projectConfig}
+                  onUpdateProjectConfig={persistProjectConfig}
+                  onExportProjectBackup={handleExportProjectBackup}
+                  onImportProjectBackup={handleImportProjectBackup}
+                  onSyncServerState={handleSyncServerState}
+                  onResetWorkspaceDefaults={handleResetWorkspaceDefaults}
                   platformAuths={platformAuths}
                   onJumpToTab={setActiveTab}
                 />
@@ -1115,10 +1328,10 @@ export default function InfluencerStudioApp() {
                 >
                   <span className="flex items-center gap-2.5">
                     <SlidersHorizontal className="h-4 w-4 shrink-0" />
-                    <span>Open Configuration, Install &amp; Docs Dock</span>
+                    <span>Open Configuration &amp; Setup Dock</span>
                   </span>
                   <span className="font-mono text-[11px] tabular-nums">
-                    {envBadge || 'Docs'}
+                    {envBadge || 'Setup'}
                   </span>
                 </button>
 
@@ -1201,6 +1414,12 @@ export default function InfluencerStudioApp() {
         >
           <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
           <span>Configuration Dock</span>
+          {missingEnvCount > 0 && (
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums text-amber-600 dark:text-amber-300 font-semibold">
+              <AlertTriangle className="h-3 w-3" />
+              <span>{missingEnvCount} keys</span>
+            </span>
+          )}
           {collisionSummary.exactConflictCount > 0 && (
             <span className="font-mono text-[11px] tabular-nums text-amber-600 dark:text-amber-300">
               · {collisionSummary.exactConflictCount} conflict
@@ -1221,6 +1440,13 @@ export default function InfluencerStudioApp() {
         brandVoice={brandVoice}
         onChangeBrandVoice={persistVoice}
         defaultProvider={defaultProvider}
+        onSelectDefaultProvider={persistDefaultProvider}
+        projectConfig={projectConfig}
+        onUpdateProjectConfig={persistProjectConfig}
+        onExportProjectBackup={handleExportProjectBackup}
+        onImportProjectBackup={handleImportProjectBackup}
+        onSyncServerState={handleSyncServerState}
+        onResetWorkspaceDefaults={handleResetWorkspaceDefaults}
         platformAuths={platformAuths}
         scheduledCount={scheduledPosts.length}
         collisionCount={

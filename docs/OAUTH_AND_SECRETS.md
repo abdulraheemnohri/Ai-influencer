@@ -56,5 +56,5 @@ Google Workspace actions (Calendar, Gmail, Sheets, Tasks, Keep, Forms) obtain sh
 ## 5. Security Safeguards
 
 1. OAuth flows generate cryptographically random `state` and PKCE `code_verifier` tokens bound on the server.
-2. Live readiness checks (`/api/auth/platforms`, `/api/ai/providers`, `/api/health`) return boolean configuration flags only—never secret strings.
-3. Simulated queue runs execute safely offline without dispatching external social posts; Live OAuth dispatch strictly enforces `PlatformAuthRecord` policy (`Connected (OAuth)` / `Delegated Workspace`, `allowWorkflowPublish`, `approvalMode`, and `dailyPostCap`).
+2. Live readiness checks (`/api/auth/platforms`, `/api/ai/providers`, `/api/health`) return boolean configuration flags only—never secret strings—and trigger missing Client ID / Secret warning badges in the `ConfigurationDock` and `Settings` view.
+3. Live OAuth dispatch (`/api/scheduler/publish`, `mode: 'live'`) requires a verified server OAuth token and enforces `PlatformAuthRecord` policy (`allowWorkflowPublish`, `approvalMode`, and `dailyPostCap`); posts published directly in native apps can be recorded via `mode: 'manual'`.

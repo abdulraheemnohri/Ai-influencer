@@ -272,7 +272,7 @@ export interface PeakTrafficSlot {
   rationale: string;
 }
 
-export interface SimulatedScheduleItem {
+export interface ScheduleOptimizationItem {
   postId: string;
   platform: SocialPlatform;
   title: string;
@@ -285,7 +285,7 @@ export interface SimulatedScheduleItem {
   dailyCapUsed: number;
   dailyCapLimit: number;
   verdict:
-    | 'Auto-Publish Ready'
+    | 'Ready for Live Dispatch'
     | 'Awaiting Approval'
     | 'Blocked by Policy'
     | 'Rate Cap Deferred'
@@ -293,7 +293,7 @@ export interface SimulatedScheduleItem {
   stepNotes: string[];
 }
 
-export interface ScheduleSimulationResult {
+export interface ScheduleOptimizationResult {
   ranAt: string;
   timezone: string;
   cadence: SchedulerCadence;
@@ -303,13 +303,39 @@ export interface ScheduleSimulationResult {
     detail: string;
   }>;
   optimalSlots: PeakTrafficSlot[];
-  items: SimulatedScheduleItem[];
+  items: ScheduleOptimizationItem[];
   averageCurrentScore: number;
   averageOptimizedScore: number;
   readyToPublishCount: number;
   approvalHoldCount: number;
   blockedCount: number;
 }
+
+export interface ProjectControlConfig {
+  workspaceName: string;
+  creatorHandle: string;
+  timezone: string;
+  cadence: SchedulerCadence;
+  autoFlagCollisions: boolean;
+  requireDecisionGate: boolean;
+  enforceDailyCaps: boolean;
+  autoSuggestHashtags: boolean;
+  compactMode: boolean;
+  minReadinessScore: number;
+}
+
+export const DEFAULT_PROJECT_CONFIG: ProjectControlConfig = {
+  workspaceName: 'PulseCraft',
+  creatorHandle: '@pulsecraft.studio',
+  timezone: 'America/Los_Angeles',
+  cadence: 'balanced',
+  autoFlagCollisions: true,
+  requireDecisionGate: true,
+  enforceDailyCaps: true,
+  autoSuggestHashtags: false,
+  compactMode: false,
+  minReadinessScore: 70,
+};
 
 export interface ScheduleCollisionInfo {
   postId: string;
@@ -337,7 +363,7 @@ export interface PublishLogEntry {
   postId: string;
   platform: SocialPlatform;
   title: string;
-  mode: 'simulate' | 'live';
+  mode: 'live' | 'manual';
   outcome: 'Published' | 'Held for Approval' | 'Blocked' | 'Failed';
   detail: string;
   timestamp: string;

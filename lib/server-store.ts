@@ -1,5 +1,7 @@
 import {
+  DEFAULT_PROJECT_CONFIG,
   DEFAULT_SCHEDULED_POSTS,
+  type ProjectControlConfig,
   type PublishLogEntry,
   type ScheduledPost,
   type SocialPlatform,
@@ -32,6 +34,7 @@ interface PulseCraftServerState {
   queue: ScheduledPost[];
   publishLogs: PublishLogEntry[];
   oauthSessions: Partial<Record<SocialPlatform, ServerOAuthSession>>;
+  projectConfig: ProjectControlConfig;
 }
 
 const globalForStore = globalThis as unknown as {
@@ -44,9 +47,31 @@ function getStore(): PulseCraftServerState {
       queue: [...DEFAULT_SCHEDULED_POSTS],
       publishLogs: [],
       oauthSessions: {},
+      projectConfig: { ...DEFAULT_PROJECT_CONFIG },
     };
   }
   return globalForStore.__pulsecraftServerStore;
+}
+
+export function getServerProjectConfig(): ProjectControlConfig {
+  return { ...getStore().projectConfig };
+}
+
+export function updateServerProjectConfig(
+  patch: Partial<ProjectControlConfig>
+): ProjectControlConfig {
+  const store = getStore();
+  store.projectConfig = {
+    ...store.projectConfig,
+    ...patch,
+  };
+  return { ...store.projectConfig };
+}
+
+export function resetServerProjectConfig(): ProjectControlConfig {
+  const store = getStore();
+  store.projectConfig = { ...DEFAULT_PROJECT_CONFIG };
+  return { ...store.projectConfig };
 }
 
 export function getServerQueue(): ScheduledPost[] {

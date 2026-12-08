@@ -1,5 +1,7 @@
 # PulseCraft — Influencer AI Agent Studio
 
+**Repository**: [github.com/abdulraheemnohri/Ai-influencer](https://github.com/abdulraheemnohri/Ai-influencer)
+
 A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`server.ts`)** creator operations studio built for influencers and social teams across 10 platforms: **Instagram, TikTok, YouTube, X, LinkedIn, Facebook, Threads, Pinterest, Snapchat, and Reddit**.
 
 ---
@@ -9,8 +11,8 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 | Document | Contents |
 | :--- | :--- |
 | **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, Docker, Compose, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
-| **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Scheduler simulation & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
-| **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
+| **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
+| **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
 | **[OAuth 2.0 & Secrets Guide](./docs/OAUTH_AND_SECRETS.md)** | Complete checklist of all 27 server environment variables, Callback URIs, PKCE flow, Google Workspace client OAuth, and `Settings -> Secrets` setup |
 
 ---
@@ -18,10 +20,10 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 ## Core Capabilities
 
 - **Modern Responsive Dashboard & Adaptive Device Shell**: Dedicated overview KPIs, platform breakdown, engagement pulse, and live screen switcher (`Auto` · `Mobile Android 412px` · `Tablet 840px Rail` · `PC 1440px+`), plus Android Material 3 bottom navigation and slide-up menu.
-- **Configuration & Docs Dock**: Slide-over studio dock accessible from the sidebar, tablet rail, desktop dock launcher, and Android menu for instant studio preferences, copyable install commands across all package managers and OSes, live server secret readiness checks, and built-in documentation lookup.
+- **Configuration & Project Control Dock**: Slide-over studio dock accessible from the sidebar, tablet rail, desktop dock launcher, and Android menu for workspace identity & guardrails, JSON backup/import, live server sync, visual warning badges on missing OAuth Client IDs/Secrets or AI provider keys, and self-hosted copyable install runbooks.
 - **Multi-Platform Content Repurposer & Scheduler**:
-  - Converts a single core message into short punchy X/Twitter threads with hashtags, visual-first Instagram descriptions, LinkedIn thought-leadership posts, and native drafts for all 10 platforms.
-  - **4-Stage Schedule Simulator & Peak Traffic Engine**: Scores slots against platform peak-traffic curves across timezones and cadences (`Prime`, `Balanced`, `High-Frequency`) and verifies Platform Auth policies and daily rate caps.
+  - Converts a single core message into short punchy X/Twitter threads with hashtags, visual-first Instagram descriptions, LinkedIn thought-leadership posts, and native drafts for all 10 platforms, plus direct custom post scheduling.
+  - **Peak Traffic Schedule Optimizer & Readiness Audit**: Scores slots against platform peak-traffic curves across timezones and cadences (`Prime`, `Balanced`, `High-Frequency`), audits live Platform Auth policies and daily rate caps, and supports live OAuth dispatch or manual publish confirmation.
   - **Same-Time Same-Platform Collision Flagging & Stagger Engine**: Visually flags any queued posts colliding at the same timestamp (or tighter than minimum platform spacing) and suggests conflict-free staggered peak slots with one-click or batch auto-staggering.
 - **Comments & Direct Messages Monitor**: Classifies incoming comments and private DMs for sentiment, tone, intent, urgency, and brand safety, and drafts voice-aligned replies.
 - **Workflows & Multi-Provider AI Router**: Chains triggers, Decision 1 readiness/safety gates, Platform Auth gates, and selectable AI providers (Google Gemini Free/Pro, OpenAI, Anthropic, Groq, OpenRouter, Mistral).
@@ -35,7 +37,7 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 
 ### 1. npm (Standard Node.js)
 ```bash
-git clone <your-repo-url> pulsecraft-studio && cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
 cp .env.example .env.local
 npm install
 npm run dev
@@ -43,7 +45,7 @@ npm run dev
 
 ### 2. Bun (Fastest — `bun.lock` included)
 ```bash
-git clone <your-repo-url> pulsecraft-studio && cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
 cp .env.example .env.local
 bun install
 bun run dev
@@ -51,7 +53,7 @@ bun run dev
 
 ### 3. pnpm
 ```bash
-git clone <your-repo-url> pulsecraft-studio && cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
 cp .env.example .env.local
 pnpm install
 pnpm dev
@@ -59,7 +61,7 @@ pnpm dev
 
 ### 4. Yarn (Classic / Berry)
 ```bash
-git clone <your-repo-url> pulsecraft-studio && cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
 cp .env.example .env.local
 yarn install
 yarn dev

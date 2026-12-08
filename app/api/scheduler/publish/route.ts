@@ -3,6 +3,7 @@ import {
   appendPublishLogs,
   getPublishLogs,
   getServerOAuthSession,
+  getServerProjectConfig,
   getServerQueue,
   setServerQueue,
 } from '@/lib/server-store';
@@ -13,17 +14,149 @@ import {
   type ScheduledPost,
 } from '@/lib/studio-types';
 
+async function dispatchLiveOAuthPost(
+  post: ScheduledPost,
+  accessToken: string
+): Promise<{ ok: true; detail: string } | { ok: false; reason: string }> {
+  const fullBody = `${post.content}${
+    post.hashtags && post.hashtags.length > 0
+      ? `\n\n${post.hashtags.join(' ')}`
+      : ''
+  }`;
+
+  if (post.platform === 'X') {
+    const tweetText = post.threadParts?.[0] || fullBody.slice(0, 280);
+    const xRes = await fetch('https://api.x.com/2/tweets', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: tweetText }),
+    });
+    if (!xRes.ok) {
+      const errText = await xRes.text();
+      return {
+        ok: false,
+        reason: `X API rejected post (${xRes.status}): ${errText.slice(0, 160)}`,
+      };
+    }
+    return {
+      ok: true,
+      detail: 'Dispatched live to X v2 /tweets endpoint via OAuth 2.0.',
+    };
+  }
+
+  if (post.platform === 'LinkedIn') {
+    const meRes = await fetch('https://api.linkedin.com/v2/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!meRes.ok) {
+      const errText = await meRes.text();
+      return {
+        ok: false,
+        reason: `LinkedIn userinfo failed (${meRes.status}): ${errText.slice(0, 140)}`,
+      };
+    }
+    const meData = (await meRes.json()) as { sub?: string };
+    if (!meData.sub) {
+      return {
+        ok: false,
+        reason: 'LinkedIn OpenID sub missing from authorized profile.',
+      };
+    }
+    const liRes = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'X-Restli-Protocol-Version': '2.0.0',
+      },
+      body: JSON.stringify({
+        author: `urn:li:person:${meData.sub}`,
+        lifecycleState: 'PUBLISHED',
+        specificContent: {
+          'com.linkedin.ugc.ShareContent': {
+            shareCommentary: { text: fullBody.slice(0, 3000) },
+            shareMediaCategory: 'NONE',
+          },
+        },
+        visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
+      }),
+    });
+    if (!liRes.ok) {
+      const errText = await liRes.text();
+      return {
+        ok: false,
+        reason: `LinkedIn ugcPosts rejected (${liRes.status}): ${errText.slice(0, 160)}`,
+      };
+    }
+    return {
+      ok: true,
+      detail: 'Dispatched live to LinkedIn UGC Posts API via OAuth 2.0.',
+    };
+  }
+
+  if (post.platform === 'Threads') {
+    const createRes = await fetch(
+      `https://graph.threads.net/v1.0/me/threads?media_type=TEXT&text=${encodeURIComponent(
+        fullBody.slice(0, 500)
+      )}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (!createRes.ok) {
+      const errText = await createRes.text();
+      return {
+        ok: false,
+        reason: `Threads container creation failed (${createRes.status}): ${errText.slice(0, 150)}`,
+      };
+    }
+    const created = (await createRes.json()) as { id?: string };
+    if (!created.id) {
+      return { ok: false, reason: 'Threads API did not return creation_id.' };
+    }
+    const publishRes = await fetch(
+      `https://graph.threads.net/v1.0/me/threads_publish?creation_id=${encodeURIComponent(
+        created.id
+      )}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (!publishRes.ok) {
+      const errText = await publishRes.text();
+      return {
+        ok: false,
+        reason: `Threads publish failed (${publishRes.status}): ${errText.slice(0, 150)}`,
+      };
+    }
+    return {
+      ok: true,
+      detail: 'Dispatched live to Threads API via OAuth 2.0.',
+    };
+  }
+
+  return {
+    ok: false,
+    reason: `${post.platform} requires hosted media assets (video/image URL) for automated API upload; upload media in Visual Studio or mark Published after native posting.`,
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
+    const projectConfig = getServerProjectConfig();
     const body = (await req.json()) as {
-      mode?: 'simulate' | 'live';
+      mode?: 'live' | 'manual';
       postId?: string;
       posts?: ScheduledPost[];
       platformAuths?: PlatformAuthRecord[];
     };
 
-    const mode: 'simulate' | 'live' =
-      body.mode === 'live' ? 'live' : 'simulate';
+    const mode: 'live' | 'manual' = body.mode === 'manual' ? 'manual' : 'live';
     const queue =
       Array.isArray(body.posts) && body.posts.length > 0
         ? [...body.posts]
@@ -83,7 +216,7 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      if (currentDayCount >= cap) {
+      if (projectConfig.enforceDailyCaps && currentDayCount >= cap) {
         logs.push({
           id: `pub-${crypto.randomUUID().slice(0, 8)}`,
           postId: post.id,
@@ -97,7 +230,11 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      if (auth.approvalMode === 'Require Approval' && post.status === 'Queued' && !body.postId) {
+      if (
+        auth.approvalMode === 'Require Approval' &&
+        post.status === 'Queued' &&
+        !body.postId
+      ) {
         logs.push({
           id: `pub-${crypto.randomUUID().slice(0, 8)}`,
           postId: post.id,
@@ -121,39 +258,18 @@ export async function POST(req: NextRequest) {
             title: post.title,
             mode,
             outcome: 'Failed',
-            detail: `Live OAuth token not connected on server for ${post.platform}. Connect via Platform Auth or run Simulated Dispatch.`,
+            detail: `No live OAuth token connected on server for ${post.platform}. Connect via Platform Auth or mark manually published.`,
             timestamp: nowIso,
           });
           continue;
         }
 
-        // Dispatch live for platforms supporting direct text/tweet endpoints via OAuth 2.0 Bearer token
-        if (post.platform === 'X') {
-          try {
-            const tweetText = post.threadParts?.[0] || post.content.slice(0, 280);
-            const xRes = await fetch('https://api.x.com/2/tweets', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${oauthSession._accessToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({ text: tweetText }),
-            });
-            if (!xRes.ok) {
-              const errText = await xRes.text();
-              logs.push({
-                id: `pub-${crypto.randomUUID().slice(0, 8)}`,
-                postId: post.id,
-                platform: post.platform,
-                title: post.title,
-                mode,
-                outcome: 'Failed',
-                detail: `X API rejected post (${xRes.status}): ${errText.slice(0, 160)}`,
-                timestamp: nowIso,
-              });
-              continue;
-            }
-          } catch (err) {
+        try {
+          const result = await dispatchLiveOAuthPost(
+            post,
+            oauthSession._accessToken
+          );
+          if (!result.ok) {
             logs.push({
               id: `pub-${crypto.randomUUID().slice(0, 8)}`,
               postId: post.id,
@@ -161,11 +277,40 @@ export async function POST(req: NextRequest) {
               title: post.title,
               mode,
               outcome: 'Failed',
-              detail: err instanceof Error ? err.message : 'X API network error.',
+              detail: result.reason,
               timestamp: nowIso,
             });
             continue;
           }
+
+          publishedIds.add(post.id);
+          dailyCounts.set(dayKey, currentDayCount + 1);
+          logs.push({
+            id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+            postId: post.id,
+            platform: post.platform,
+            title: post.title,
+            mode,
+            outcome: 'Published',
+            detail: result.detail,
+            timestamp: nowIso,
+          });
+          continue;
+        } catch (err) {
+          logs.push({
+            id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+            postId: post.id,
+            platform: post.platform,
+            title: post.title,
+            mode,
+            outcome: 'Failed',
+            detail:
+              err instanceof Error
+                ? err.message
+                : `${post.platform} network dispatch error.`,
+            timestamp: nowIso,
+          });
+          continue;
         }
       }
 
@@ -176,12 +321,9 @@ export async function POST(req: NextRequest) {
         postId: post.id,
         platform: post.platform,
         title: post.title,
-        mode,
+        mode: 'manual',
         outcome: 'Published',
-        detail:
-          mode === 'live'
-            ? `Live authorized dispatch completed for ${auth.accountHandle}.`
-            : `Simulated dispatch passed (${auth.approvalMode} · ${auth.accountHandle} · slot ${post.scheduledAt.replace('T', ' ')}).`,
+        detail: `Marked Published by creator (${auth.accountHandle} · slot ${post.scheduledAt.replace('T', ' ')}).`,
         timestamp: nowIso,
       });
     }

@@ -29,9 +29,9 @@ export const BACKEND_API_CATALOG = [
   },
   {
     method: 'GET/POST',
-    path: '/api/scheduler/simulate',
+    path: '/api/scheduler/optimize',
     category: 'Scheduler Engine',
-    description: 'Suggests peak-traffic optimal times and simulates 4-stage schedule flow',
+    description: 'Computes peak-traffic optimal times and runs 4-stage queue readiness audit',
   },
   {
     method: 'GET/POST/PATCH/DELETE',
@@ -43,7 +43,13 @@ export const BACKEND_API_CATALOG = [
     method: 'POST',
     path: '/api/scheduler/publish',
     category: 'Queue System',
-    description: 'Executes simulated or live OAuth dispatch with policy & rate-cap gates',
+    description: 'Executes live OAuth dispatch or manual publish confirmation with policy & rate-cap gates',
+  },
+  {
+    method: 'GET/PUT/DELETE',
+    path: '/api/settings',
+    category: 'Project Control',
+    description: 'Reads, updates, or resets workspace config, cadence, timezone, and automation guardrails',
   },
   {
     method: 'GET',

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Settings,
   KeyRound,
@@ -13,12 +13,19 @@ import {
   Cpu,
   ShieldCheck,
   SlidersHorizontal,
+  AlertTriangle,
+  Download,
+  Upload,
+  Save,
+  RotateCcw,
 } from 'lucide-react';
 import {
   PLATFORMS,
   type AiProviderId,
   type AiProviderInfo,
   type PlatformAuthRecord,
+  type ProjectControlConfig,
+  type SchedulerCadence,
   type SocialPlatform,
   type StudioTab,
 } from '@/lib/studio-types';
@@ -31,6 +38,12 @@ interface SettingsPanelProps {
   defaultProviderId: AiProviderId;
   defaultModelId: string;
   onSelectDefaultProvider: (providerId: AiProviderId, modelId: string) => void;
+  projectConfig: ProjectControlConfig;
+  onUpdateProjectConfig: (patch: Partial<ProjectControlConfig>) => void;
+  onExportProjectBackup: () => void;
+  onImportProjectBackup: (file: File) => Promise<{ ok: boolean; message: string }>;
+  onSyncServerState: () => Promise<{ ok: boolean; message: string }>;
+  onResetWorkspaceDefaults: () => Promise<void>;
   platformAuths: PlatformAuthRecord[];
   onJumpToTab: (tab: StudioTab) => void;
 }
@@ -89,6 +102,16 @@ const PROVIDER_PORTALS: Record<string, { url: string; label: string }> = {
   },
 };
 
+const TIMEZONES = [
+  { id: 'America/Los_Angeles', label: 'Pacific Time (PT)' },
+  { id: 'America/New_York', label: 'Eastern Time (ET)' },
+  { id: 'Europe/London', label: 'London (GMT/BST)' },
+  { id: 'Asia/Dubai', label: 'Dubai (GST)' },
+  { id: 'Asia/Karachi', label: 'Pakistan (PKT)' },
+  { id: 'Asia/Tokyo', label: 'Tokyo (JST)' },
+  { id: 'UTC', label: 'UTC' },
+];
+
 export default function SettingsPanel({
   platform,
   onChangePlatform,
@@ -97,6 +120,12 @@ export default function SettingsPanel({
   defaultProviderId,
   defaultModelId,
   onSelectDefaultProvider,
+  projectConfig,
+  onUpdateProjectConfig,
+  onExportProjectBackup,
+  onImportProjectBackup,
+  onSyncServerState,
+  onResetWorkspaceDefaults,
   platformAuths,
   onJumpToTab,
 }: SettingsPanelProps) {
@@ -109,6 +138,10 @@ export default function SettingsPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [envFilter, setEnvFilter] = useState<EnvFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadSettingsState = useCallback(async () => {
     setLoading(true);
@@ -364,16 +397,16 @@ export default function SettingsPanel({
         </div>
       </section>
 
-      {/* Studio User Configuration */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-6 space-y-4">
+      {/* Complete Project Control, Guardrails & Backup */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-slate-600 dark:text-slate-400" />
-              <span>Creator Studio Preferences</span>
+              <span>Project Control, Guardrails &amp; Data Management</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Saved locally in your workspace and shared across Strategy, Comments &amp; DMs, Scheduler, and Workflows.
+              Persisted in browser localStorage and synced to <code className="font-mono">/api/settings</code> on the backend server.
             </p>
           </div>
           <button
@@ -386,8 +419,50 @@ export default function SettingsPanel({
           </button>
         </div>
 
+        {syncNotice && (
+          <div className="rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50 dark:bg-indigo-500/15 px-3 py-2 text-xs text-indigo-800 dark:text-indigo-200">
+            {syncNotice}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="space-y-1.5 md:col-span-1">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="settings-workspace-name"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+            >
+              Workspace Name
+            </label>
+            <input
+              id="settings-workspace-name"
+              type="text"
+              value={projectConfig.workspaceName}
+              onChange={(e) =>
+                onUpdateProjectConfig({ workspaceName: e.target.value })
+              }
+              className="w-full min-h-[42px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="settings-creator-handle"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+            >
+              Creator Handle
+            </label>
+            <input
+              id="settings-creator-handle"
+              type="text"
+              value={projectConfig.creatorHandle}
+              onChange={(e) =>
+                onUpdateProjectConfig({ creatorHandle: e.target.value })
+              }
+              className="w-full min-h-[42px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
             <label
               htmlFor="settings-brand-voice"
               className="block text-xs font-medium text-slate-700 dark:text-slate-300"
@@ -422,6 +497,45 @@ export default function SettingsPanel({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="settings-timezone"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+            >
+              Default Scheduler Timezone &amp; Cadence
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                id="settings-timezone"
+                value={projectConfig.timezone}
+                onChange={(e) =>
+                  onUpdateProjectConfig({ timezone: e.target.value })
+                }
+                className="min-h-[42px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-2.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
+              >
+                {TIMEZONES.map((tz) => (
+                  <option key={tz.id} value={tz.id}>
+                    {tz.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Default posting cadence"
+                value={projectConfig.cadence}
+                onChange={(e) =>
+                  onUpdateProjectConfig({
+                    cadence: e.target.value as SchedulerCadence,
+                  })
+                }
+                className="min-h-[42px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-2.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
+              >
+                <option value="prime">Prime Windows</option>
+                <option value="balanced">Balanced Daily</option>
+                <option value="high">High-Frequency</option>
+              </select>
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -476,6 +590,133 @@ export default function SettingsPanel({
               </select>
             </div>
           </div>
+        </div>
+
+        {/* Guardrail Checkboxes */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+          {(
+            [
+              {
+                key: 'autoFlagCollisions',
+                label: 'Auto-Flag Schedule Collisions',
+              },
+              {
+                key: 'requireDecisionGate',
+                label: 'Require Decision 1 Readiness Gate',
+              },
+              {
+                key: 'enforceDailyCaps',
+                label: 'Enforce Platform Daily Caps',
+              },
+              {
+                key: 'autoSuggestHashtags',
+                label: 'Auto-Suggest Hashtags on Queue',
+              },
+            ] as Array<{ key: keyof ProjectControlConfig; label: string }>
+          ).map((flag) => (
+            <label
+              key={flag.key}
+              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 px-3 py-2.5 cursor-pointer"
+            >
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                {flag.label}
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(projectConfig[flag.key])}
+                onChange={(e) =>
+                  onUpdateProjectConfig({ [flag.key]: e.target.checked })
+                }
+                className="h-4 w-4 accent-indigo-600 rounded"
+              />
+            </label>
+          ))}
+        </div>
+
+        {/* Project Backup, Import, Server Sync, Reset */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={async () => {
+                setSyncing(true);
+                const res = await onSyncServerState();
+                setSyncNotice(res.message);
+                setSyncing(false);
+                setTimeout(() => setSyncNotice(null), 3000);
+              }}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{syncing ? 'Syncing...' : 'Sync Project to Server'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onExportProjectBackup}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export Project Backup (.json)</span>
+            </button>
+
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const res = await onImportProjectBackup(file);
+                setSyncNotice(res.message);
+                setTimeout(() => setSyncNotice(null), 3200);
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Import Backup (.json)</span>
+            </button>
+          </div>
+
+          {!confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-red-200 dark:border-red-500/35 px-3.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset Workspace Defaults</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await onResetWorkspaceDefaults();
+                  setConfirmReset(false);
+                  setSyncNotice('Workspace & settings restored to defaults.');
+                  setTimeout(() => setSyncNotice(null), 2800);
+                }}
+                className="min-h-[38px] rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+              >
+                Confirm Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -614,15 +855,16 @@ export default function SettingsPanel({
                     {row.group} · {row.tierOrRole}
                   </td>
                   <td className="px-3.5 py-2.5">
-                    <span
-                      className={`font-medium ${
-                        row.configured ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'
-                      }`}
-                    >
-                      {row.configured
-                        ? 'Configured'
-                        : 'Missing in Settings → Secrets'}
-                    </span>
+                    {row.configured ? (
+                      <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                        Configured
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>Missing in Settings → Secrets</span>
+                      </span>
+                    )}
                   </td>
                   <td className="px-3.5 py-2.5">
                     {row.portalUrl ? (

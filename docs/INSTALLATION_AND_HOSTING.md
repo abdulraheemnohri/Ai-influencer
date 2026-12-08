@@ -45,8 +45,8 @@ volta install node@22 npm@10
 
 Clone the repository and copy `.env.example` to `.env.local` first:
 ```bash
-git clone <your-repo-url> pulsecraft-studio
-cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git
+cd Ai-influencer
 cp .env.example .env.local
 ```
 
@@ -98,8 +98,8 @@ yarn start
 ```powershell
 winget install OpenJS.NodeJS.LTS
 winget install Git.Git
-git clone <your-repo-url> pulsecraft-studio
-cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git
+cd Ai-influencer
 Copy-Item .env.example .env.local
 notepad .env.local
 
@@ -129,8 +129,8 @@ New-NetFirewallRule -DisplayName "PulseCraft Port 3000" -Direction Inbound -Prot
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 brew install node@22 git
 
-git clone <your-repo-url> pulsecraft-studio
-cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git
+cd Ai-influencer
 cp .env.example .env.local
 nano .env.local
 
@@ -160,8 +160,8 @@ sudo pacman -S --needed nodejs npm git
 
 Then clone, configure `.env.local`, build, and launch:
 ```bash
-git clone <your-repo-url> pulsecraft-studio
-cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git
+cd Ai-influencer
 cp .env.example .env.local
 nano .env.local
 npm install && npm run build
@@ -173,8 +173,8 @@ Install **Termux** from F-Droid or GitHub Releases (not Google Play):
 ```bash
 pkg update && pkg upgrade -y
 pkg install -y nodejs-lts git
-git clone <your-repo-url> pulsecraft-studio
-cd pulsecraft-studio
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git
+cd Ai-influencer
 cp .env.example .env.local
 nano .env.local
 npm install
@@ -246,10 +246,10 @@ After=network.target
 [Service]
 Type=simple
 User=ubuntu
-WorkingDirectory=/home/ubuntu/pulsecraft-studio
+WorkingDirectory=/home/ubuntu/Ai-influencer
 Environment=NODE_ENV=production
 Environment=PORT=3000
-EnvironmentFile=/home/ubuntu/pulsecraft-studio/.env.local
+EnvironmentFile=/home/ubuntu/Ai-influencer/.env.local
 ExecStart=/usr/bin/npx tsx server.ts
 Restart=always
 RestartSec=5

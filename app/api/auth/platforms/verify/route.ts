@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
         passed: Boolean(session?.hasAccessToken),
         detail: session?.hasAccessToken
           ? `Verified server OAuth session (${session.accountHandle || platform}) connected ${session.connectedAt.slice(0, 10)}`
-          : 'No live OAuth token exchanged yet (Delegated workspace policy applies for simulation).',
+          : 'No live OAuth token exchanged yet (Connect via OAuth 2.0 or manage posts manually).',
       },
       {
         name: 'Scope & Policy Validation',
