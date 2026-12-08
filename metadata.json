@@ -1,0 +1,6 @@
+{
+  "name": "PulseCraft — Influencer AI Agent Studio",
+  "description": "Multi-platform AI agent studio for social media creators: strategy copilot, autonomous deep research, multimodal image & video production, voice & Lyria music synthesis, and Google Workspace operations.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
