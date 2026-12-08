@@ -1,0 +1,84 @@
+# Backend API Reference
+
+All REST endpoints run under `/api/*` via Next.js App Router, and live audio streaming runs on WebSocket `/ws/live` via `server.ts`.
+
+---
+
+## 1. System Health
+
+### `GET /api/health`
+Returns server uptime, configured AI provider & social OAuth key counts, and current backend scheduler queue metrics.
+
+---
+
+## 2. Content Repurposing & Scheduling APIs
+
+### `POST /api/ai/repurpose`
+Transforms a single core message into platform-specific variations (`X`, `Instagram`, `LinkedIn`, and all 10 supported platforms).
+- **Body**: `{ coreMessage: string, platforms: SocialPlatform[], brandVoice?: string, referenceUrl?: string }`
+- **Response**: `{ variants: AdaptedPostVariant[], source: 'gemini' | 'deterministic-fallback' }`
+
+### `POST /api/ai/adapt-schedule`
+Legacy-compatible schedule adapter generating structured post variations with optional Google URL Context grounding.
+- **Body**: `{ idea: string, platforms: SocialPlatform[], brandVoice?: string, referenceUrl?: string }`
+
+### `POST /api/ai/suggest-hashtags`
+Generates categorized hashtag suggestions (`Niche`, `Discovery`, `Brand`) and runs `gemini-decision-1` publish-readiness & CTA checks.
+- **Body**: `{ platform: SocialPlatform, title: string, content: string, brandVoice?: string }`
+
+### `GET | POST /api/scheduler/queue`
+Reads or synchronizes the multi-platform queue on the backend store (`sync`, `add`, `update`, `remove`).
+
+### `POST /api/scheduler/simulate`
+Runs the 4-stage schedule simulation and computes optimal peak-traffic slots.
+- **Body**: `{ posts: ScheduledPost[], platformAuths?: PlatformAuthRecord[], timezone?: string, cadence?: 'prime' | 'balanced' | 'high', startDate?: string }`
+- **Response**: `{ simulation: ScheduleSimulationResult }`
+
+### `POST /api/scheduler/publish`
+Executes queue dispatch in `simulate` or `live` mode against Platform Auth status, approval modes, and daily post caps, recording audit logs (`PublishLogEntry[]`).
+- **Body**: `{ mode: 'simulate' | 'live', postId?: string, posts?: ScheduledPost[], platformAuths?: PlatformAuthRecord[] }`
+
+---
+
+## 3. AI Copilot, Engagement, Research & Workflows
+
+| Endpoint | Method | Purpose |
+| :--- | :--- | :--- |
+| `/api/ai/chat` | `POST` | Strategy Copilot with Google Search, URL Context & Maps grounding |
+| `/api/ai/engagement` | `POST` | Classifies incoming Comments & DMs (tone, sentiment, intent, urgency, brand safety) and drafts brand-aligned replies |
+| `/api/ai/trends` | `POST` | Real-time platform trend tracking with velocity & sponsor safety checks |
+| `/api/ai/match` | `POST` | Brand & sponsor matching analysis |
+| `/api/ai/deep-research` | `POST` | Multi-step deep creator market research |
+| `/api/ai/providers` | `GET` | Lists Gemini Free/Pro + OpenAI/Anthropic/Groq/OpenRouter/Mistral availability (`configured: boolean`) |
+| `/api/workflows/execute` | `POST` | Executes automated trigger → Decision 1 gate → AI provider → Auth gate pipeline |
+
+---
+
+## 4. Media, Voice & Audio
+
+| Endpoint | Method | Purpose |
+| :--- | :--- | :--- |
+| `/api/ai/image` | `POST` | Generates campaign visual assets |
+| `/api/ai/video` | `POST` | Generates short-form video concepts/assets |
+| `/api/ai/analyze-media` | `POST` | Inspects uploaded creator media for pacing & hook quality |
+| `/api/ai/tts` | `POST` | Converts voiceover scripts to speech |
+| `/api/ai/transcribe` | `POST` | Transcribes audio clips |
+| `/api/ai/music` | `POST` | Generates background audio tracks |
+| `/ws/live` | `WebSocket` | Real-time Gemini Live bidirectional audio & transcript stream |
+
+---
+
+## 5. Platform OAuth & Google Workspace
+
+| Endpoint | Method | Purpose |
+| :--- | :--- | :--- |
+| `/api/auth/platforms` | `GET` | Returns OAuth callback URIs, server credential readiness flags, and portal links |
+| `/api/auth/platforms` | `POST` | Initiates PKCE OAuth 2.0 authorization URL generation or disconnects a platform |
+| `/api/auth/platforms/callback` | `GET` | Handles OAuth 2.0 callback state verification and code exchange |
+| `/api/auth/platforms/verify` | `POST` | Verifies active platform tokens, scopes, and rate-cap health |
+| `/api/workspace/calendar` | `POST` | Syncs scheduled shoots/posts to Google Calendar (Bearer token required) |
+| `/api/workspace/gmail` | `POST` | Sends or drafts sponsor briefs via Gmail |
+| `/api/workspace/sheets` | `POST` | Reads/writes campaign logs in Google Sheets |
+| `/api/workspace/tasks` | `POST` | Creates creator production tasks in Google Tasks |
+| `/api/workspace/keep` | `POST` | Syncs creator notes with Google Keep |
+| `/api/workspace/forms` | `POST` | Manages brand intake Forms |

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
+import { listSanitizedOAuthSessions } from '@/lib/server-store';
 import {
   DEFAULT_PLATFORM_AUTHS,
   PLATFORMS,
@@ -135,6 +137,8 @@ export async function GET(req: NextRequest) {
     ? `${baseUrl}/api/auth/platforms/callback`
     : '/api/auth/platforms/callback';
 
+  const serverSessions = listSanitizedOAuthSessions();
+
   const platforms = PLATFORMS.map((platform) => {
     const meta = PLATFORM_OAUTH_ENV[platform];
     const defaults = DEFAULT_PLATFORM_AUTHS.find((a) => a.platform === platform);
@@ -155,6 +159,7 @@ export async function GET(req: NextRequest) {
       devPortal: meta.devPortal,
       setupSteps: meta.setupSteps,
       defaultScopes: defaults?.availableScopes || defaults?.scopes || [],
+      serverSession: serverSessions[platform] || null,
     };
   });
 
@@ -172,7 +177,13 @@ export async function GET(req: NextRequest) {
       ? `${originUrl}/api/auth/platforms/callback`
       : callbackUrl,
     appUrlConfigured: Boolean(configuredAppUrl),
+    authConfig: {
+      stateCookie: 'HttpOnly; Secure; SameSite=None; Partitioned (10m TTL)',
+      pkcePlatforms: ['X (SHA-256 S256)'],
+      tokenBoundary: 'Server-only session store (zero tokens exposed to browser)',
+    },
     platforms,
     aiProviderSecrets,
+    apiEndpoints: BACKEND_API_CATALOG,
   });
 }

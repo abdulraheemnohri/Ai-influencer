@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CalendarClock,
   Sparkles,
@@ -16,14 +16,30 @@ import {
   Hash,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  Play,
+  Send,
+  Clock,
+  TrendingUp,
+  ShieldCheck,
 } from 'lucide-react';
+import {
+  autoStaggerScheduleConflicts,
+  detectScheduleCollisions,
+  scoreSlotTraffic,
+} from '@/lib/schedule-engine';
 import {
   PLATFORMS,
   PLATFORM_SPECS,
   type AdaptedPostVariant,
   type HashtagSuggestion,
+  type PlatformAuthRecord,
+  type PublishLogEntry,
   type ScheduledPost,
   type ScheduledPostDecision,
+  type SchedulerCadence,
+  type ScheduleSimulationResult,
   type SocialPlatform,
 } from '@/lib/studio-types';
 
@@ -33,8 +49,20 @@ interface SchedulerPanelProps {
   onUpdateScheduledPosts: (next: ScheduledPost[]) => void;
   brandVoice: string;
   initialIdea?: string;
+  platformAuths?: PlatformAuthRecord[];
   onJumpToWorkspace?: () => void;
+  onJumpToAuth?: () => void;
 }
+
+const TIMEZONES = [
+  { id: 'America/Los_Angeles', label: 'Pacific Time (PT)' },
+  { id: 'America/New_York', label: 'Eastern Time (ET)' },
+  { id: 'Europe/London', label: 'London (GMT/BST)' },
+  { id: 'Asia/Dubai', label: 'Dubai (GST)' },
+  { id: 'Asia/Karachi', label: 'Pakistan (PKT)' },
+  { id: 'Asia/Tokyo', label: 'Tokyo (JST)' },
+  { id: 'UTC', label: 'UTC' },
+];
 
 export default function SchedulerPanel({
   platform,
@@ -42,11 +70,13 @@ export default function SchedulerPanel({
   onUpdateScheduledPosts,
   brandVoice,
   initialIdea,
+  platformAuths,
   onJumpToWorkspace,
+  onJumpToAuth,
 }: SchedulerPanelProps) {
   const [selectedPlatforms, setSelectedPlatforms] = useState<SocialPlatform[]>([
-    'Instagram',
     'X',
+    'Instagram',
     'LinkedIn',
   ]);
   const [coreIdea, setCoreIdea] = useState(
@@ -59,16 +89,51 @@ export default function SchedulerPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [queueFilter, setQueueFilter] = useState<'All' | SocialPlatform>('All');
+  const [statusFilter, setStatusFilter] = useState<
+    'All' | ScheduledPost['status']
+  >('All');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [hashtagLoadingId, setHashtagLoadingId] = useState<string | null>(null);
   const [bulkHashtagLoading, setBulkHashtagLoading] = useState(false);
   const [hashtagError, setHashtagError] = useState<string | null>(null);
 
+  // Schedule Simulation & Optimal Peak Times state
+  const [timezone, setTimezone] = useState('America/Los_Angeles');
+  const [cadence, setCadence] = useState<SchedulerCadence>('balanced');
+  const [simulation, setSimulation] =
+    useState<ScheduleSimulationResult | null>(null);
+  const [simLoading, setSimLoading] = useState(false);
+  const [simError, setSimError] = useState<string | null>(null);
+
+  // Queue Publishing Engine state
+  const [publishingMode, setPublishingMode] = useState<
+    'simulate' | 'live' | null
+  >(null);
+  const [publishLogs, setPublishLogs] = useState<PublishLogEntry[]>([]);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
+
   const togglePlatform = (p: SocialPlatform) => {
     setSelectedPlatforms((prev) =>
       prev.includes(p) ? prev.filter((item) => item !== p) : [...prev, p]
     );
+  };
+
+  const syncQueueToServer = async (nextPosts: ScheduledPost[]) => {
+    try {
+      await fetch('/api/scheduler/queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync', posts: nextPosts }),
+      });
+    } catch {
+      // client state & localStorage remain authoritative if offline
+    }
+  };
+
+  const applyQueueUpdate = (nextPosts: ScheduledPost[]) => {
+    onUpdateScheduledPosts(nextPosts);
+    void syncQueueToServer(nextPosts);
   };
 
   const handleAdaptContent = async (e: React.FormEvent) => {
@@ -77,11 +142,11 @@ export default function SchedulerPanel({
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch('/api/ai/adapt-schedule', {
+      const res = await fetch('/api/ai/repurpose', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          coreIdea,
+          coreMessage: coreIdea,
           platforms: selectedPlatforms,
           brandVoice,
           referenceUrl: referenceUrl.trim() || undefined,
@@ -89,13 +154,118 @@ export default function SchedulerPanel({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to adapt multi-platform schedule.');
+        throw new Error(
+          data.error || 'Failed to generate platform-specific variations.'
+        );
       }
       setVariants(Array.isArray(data.variants) ? data.variants : []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Adaptation error.');
+      setError(err instanceof Error ? err.message : 'Repurposing error.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRunSimulation = async () => {
+    if (simLoading) return;
+    setSimError(null);
+    setSimLoading(true);
+    try {
+      const res = await fetch('/api/scheduler/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          posts: scheduledPosts,
+          platformAuths,
+          timezone,
+          cadence,
+          startDate: defaultDateTime.slice(0, 10) || '2026-12-09',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.simulation) {
+        throw new Error(data.error || 'Schedule simulation failed.');
+      }
+      setSimulation(data.simulation as ScheduleSimulationResult);
+    } catch (err) {
+      setSimError(
+        err instanceof Error ? err.message : 'Unable to run schedule simulation.'
+      );
+    } finally {
+      setSimLoading(false);
+    }
+  };
+
+  const handleApplyOptimalTimes = () => {
+    if (!simulation) return;
+    const mapById = new Map(simulation.items.map((item) => [item.postId, item]));
+    const updated = scheduledPosts.map((post) => {
+      const simItem = mapById.get(post.id);
+      if (!simItem || post.status === 'Published') return post;
+      return {
+        ...post,
+        scheduledAt: simItem.optimizedScheduledAt,
+        optimalScore: simItem.optimalTrafficScore,
+      };
+    });
+    applyQueueUpdate(updated);
+    setAddedFeedback('Applied peak-traffic windows to queue');
+    setTimeout(() => setAddedFeedback(null), 2400);
+  };
+
+  const handlePromoteQueuedToReady = () => {
+    const updated = scheduledPosts.map((post) =>
+      post.status === 'Queued' ? { ...post, status: 'Ready' as const } : post
+    );
+    applyQueueUpdate(updated);
+    setAddedFeedback('Promoted all Queued posts to Ready');
+    setTimeout(() => setAddedFeedback(null), 2200);
+  };
+
+  const handleRunQueuePublish = async (
+    mode: 'simulate' | 'live',
+    singlePostId?: string
+  ) => {
+    if (publishingMode) return;
+    setPublishingMode(mode);
+    setPublishNotice(null);
+    try {
+      const res = await fetch('/api/scheduler/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode,
+          postId: singlePostId,
+          posts: scheduledPosts,
+          platformAuths,
+        }),
+      });
+      const data = (await res.json()) as {
+        posts?: ScheduledPost[];
+        logs?: PublishLogEntry[];
+        publishedCount?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Queue publish run failed.');
+      }
+      if (Array.isArray(data.posts)) {
+        onUpdateScheduledPosts(data.posts);
+      }
+      if (Array.isArray(data.logs)) {
+        setPublishLogs(data.logs);
+      }
+      setPublishNotice(
+        mode === 'live'
+          ? `Live dispatch completed: ${data.publishedCount ?? 0} post(s) published.`
+          : `Simulated queue run completed: ${data.publishedCount ?? 0} post(s) dispatched.`
+      );
+    } catch (err) {
+      setPublishNotice(
+        err instanceof Error ? err.message : 'Queue publish error.'
+      );
+    } finally {
+      setPublishingMode(null);
     }
   };
 
@@ -128,6 +298,9 @@ export default function SchedulerPanel({
   };
 
   const addVariantToSchedule = (variant: AdaptedPostVariant) => {
+    const optSlot = simulation?.optimalSlots.find(
+      (s) => s.platform === variant.platform
+    );
     const newPost: ScheduledPost = {
       id: `sched-${crypto.randomUUID().slice(0, 8)}`,
       platform: variant.platform,
@@ -142,34 +315,43 @@ export default function SchedulerPanel({
         variant.mediaSpec ||
         PLATFORM_SPECS[variant.platform]?.mediaFormat ||
         'Standard Media',
-      scheduledAt: defaultDateTime,
+      scheduledAt: optSlot?.suggestedAt || defaultDateTime,
+      optimalScore: optSlot?.trafficScore,
+      optimalWindowLabel: optSlot?.displayWindow || variant.bestTime,
       status: 'Queued',
     };
-    onUpdateScheduledPosts([newPost, ...scheduledPosts]);
+    applyQueueUpdate([newPost, ...scheduledPosts]);
     setAddedFeedback(`${variant.platform} queued`);
     setTimeout(() => setAddedFeedback(null), 2000);
   };
 
   const addAllVariantsToSchedule = () => {
     if (variants.length === 0) return;
-    const batch: ScheduledPost[] = variants.map((variant) => ({
-      id: `sched-${crypto.randomUUID().slice(0, 8)}`,
-      platform: variant.platform,
-      title: variant.headline || `${variant.platform} Campaign Post`,
-      content: variant.content,
-      threadParts:
-        variant.threadParts && variant.threadParts.length > 0
-          ? variant.threadParts
-          : undefined,
-      hashtags: variant.hashtags || [],
-      mediaSpec:
-        variant.mediaSpec ||
-        PLATFORM_SPECS[variant.platform]?.mediaFormat ||
-        'Standard Media',
-      scheduledAt: defaultDateTime,
-      status: 'Queued',
-    }));
-    onUpdateScheduledPosts([...batch, ...scheduledPosts]);
+    const batch: ScheduledPost[] = variants.map((variant) => {
+      const optSlot = simulation?.optimalSlots.find(
+        (s) => s.platform === variant.platform
+      );
+      return {
+        id: `sched-${crypto.randomUUID().slice(0, 8)}`,
+        platform: variant.platform,
+        title: variant.headline || `${variant.platform} Campaign Post`,
+        content: variant.content,
+        threadParts:
+          variant.threadParts && variant.threadParts.length > 0
+            ? variant.threadParts
+            : undefined,
+        hashtags: variant.hashtags || [],
+        mediaSpec:
+          variant.mediaSpec ||
+          PLATFORM_SPECS[variant.platform]?.mediaFormat ||
+          'Standard Media',
+        scheduledAt: optSlot?.suggestedAt || defaultDateTime,
+        optimalScore: optSlot?.trafficScore,
+        optimalWindowLabel: optSlot?.displayWindow || variant.bestTime,
+        status: 'Queued',
+      };
+    });
+    applyQueueUpdate([...batch, ...scheduledPosts]);
     setAddedFeedback(`${batch.length} posts added to schedule`);
     setTimeout(() => setAddedFeedback(null), 2200);
   };
@@ -218,7 +400,7 @@ export default function SchedulerPanel({
     setHashtagLoadingId(post.id);
     try {
       const result = await fetchHashtagsForPost(post);
-      onUpdateScheduledPosts(
+      applyQueueUpdate(
         scheduledPosts.map((item) =>
           item.id === post.id
             ? {
@@ -263,7 +445,7 @@ export default function SchedulerPanel({
         })
       );
 
-      onUpdateScheduledPosts(
+      applyQueueUpdate(
         scheduledPosts.map((item) => {
           const res = updates.get(item.id);
           if (!res) return item;
@@ -288,7 +470,7 @@ export default function SchedulerPanel({
   };
 
   const handleTogglePostHashtag = (postId: string, tag: string) => {
-    onUpdateScheduledPosts(
+    applyQueueUpdate(
       scheduledPosts.map((item) => {
         if (item.id !== postId) return item;
         const exists = item.hashtags.includes(tag);
@@ -335,22 +517,57 @@ export default function SchedulerPanel({
     URL.revokeObjectURL(url);
   };
 
-  const visibleQueue =
-    queueFilter === 'All'
-      ? scheduledPosts
-      : scheduledPosts.filter((p) => p.platform === queueFilter);
+  const visibleQueue = scheduledPosts.filter((p) => {
+    if (queueFilter !== 'All' && p.platform !== queueFilter) return false;
+    if (statusFilter !== 'All' && p.status !== statusFilter) return false;
+    return true;
+  });
+
+  const collisionReport = useMemo(
+    () => detectScheduleCollisions(scheduledPosts),
+    [scheduledPosts]
+  );
+
+  const handleApplyStaggerSlot = (postId: string) => {
+    const info = collisionReport.byPostId[postId];
+    if (!info) return;
+    const nextPosts = scheduledPosts.map((item) =>
+      item.id === postId
+        ? {
+            ...item,
+            scheduledAt: info.suggestedStaggerAt,
+            optimalScore: scoreSlotTraffic(item.platform, info.suggestedStaggerAt),
+          }
+        : item
+    );
+    applyQueueUpdate(nextPosts);
+    setAddedFeedback(
+      `Staggered ${info.platform} post to ${info.suggestedStaggerAt.replace('T', ' ')}`
+    );
+    setTimeout(() => setAddedFeedback(null), 2400);
+  };
+
+  const handleAutoStaggerAll = () => {
+    const result = autoStaggerScheduleConflicts(scheduledPosts);
+    if (result.adjustedCount === 0) return;
+    applyQueueUpdate(result.posts);
+    setAddedFeedback(
+      `Auto-staggered ${result.adjustedCount} conflicting post(s) into clear slots`
+    );
+    setTimeout(() => setAddedFeedback(null), 2600);
+  };
 
   return (
-    <div className="space-y-8">
-      {/* Multi-Platform Adaptation Engine */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-6 space-y-5">
+    <div className="space-y-6 sm:space-y-8">
+      {/* 1. Core Message -> Platform-Specific Variations Generator */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-              Multi-Platform Scheduler & Content Adapter
+          <div className="space-y-1 max-w-2xl">
+            <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+              Multi-Platform Content Repurposer &amp; Scheduler
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Adapt one core campaign brief into platform-native copy, character limits, tone, thread splits, and media specs across all 10 social platforms using free Gemini 4 Hydrogen.
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Transform a single core message into short, punchy tweets with hashtags for Twitter/X, visual-focused descriptions for Instagram, and thought-leadership posts for LinkedIn — plus all 10 channels.
             </p>
           </div>
 
@@ -358,25 +575,30 @@ export default function SchedulerPanel({
             <button
               type="button"
               onClick={() =>
-                setSelectedPlatforms(['Instagram', 'X', 'LinkedIn'])
+                setSelectedPlatforms(['X', 'Instagram', 'LinkedIn'])
               }
-              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
+              className="min-h-[38px] rounded-lg border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50 dark:bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 whitespace-nowrap"
             >
-              IG + X + LinkedIn
+              X + IG + LinkedIn (Core Trio)
             </button>
             <button
               type="button"
               onClick={() =>
-                setSelectedPlatforms(['Instagram', 'TikTok', 'YouTube', 'Snapchat'])
+                setSelectedPlatforms([
+                  'Instagram',
+                  'TikTok',
+                  'YouTube',
+                  'Snapchat',
+                ])
               }
-              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
+              className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
             >
               Short-Form Video
             </button>
             <button
               type="button"
               onClick={() => setSelectedPlatforms([...PLATFORMS])}
-              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
+              className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
             >
               All 10 Platforms
             </button>
@@ -400,9 +622,9 @@ export default function SchedulerPanel({
                   key={p}
                   type="button"
                   onClick={() => togglePlatform(p)}
-                  className={`text-left rounded-lg border px-3 py-2 transition-colors ${
+                  className={`min-h-[48px] text-left rounded-lg border px-3 py-2 transition-colors ${
                     active
-                      ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-900'
+                      ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-900 dark:text-indigo-200'
                       : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/80'
                   }`}
                 >
@@ -422,14 +644,14 @@ export default function SchedulerPanel({
               htmlFor="core-idea-input"
               className="block text-xs font-medium text-slate-700 dark:text-slate-300"
             >
-              Core Campaign Idea, Product Hook, or Draft
+              Single Core Message / Campaign Brief
             </label>
             <textarea
               id="core-idea-input"
               rows={3}
               value={coreIdea}
               onChange={(e) => setCoreIdea(e.target.value)}
-              placeholder="Paste your core story, product launch notes, or script..."
+              placeholder="Paste one core message or announcement to generate X tweets, Instagram visual descriptions, and LinkedIn thought-leadership posts..."
               className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
               required
             />
@@ -442,7 +664,7 @@ export default function SchedulerPanel({
                 className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400"
               >
                 <Link2 className="h-3.5 w-3.5" />
-                <span>Optional Reference URL (Free Gemini URL Context)</span>
+                <span>Optional Reference URL (Gemini URL Context)</span>
               </label>
               <input
                 id="reference-url-input"
@@ -450,7 +672,7 @@ export default function SchedulerPanel({
                 value={referenceUrl}
                 onChange={(e) => setReferenceUrl(e.target.value)}
                 placeholder="https://example.com/product-or-article"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
+                className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
               />
             </div>
 
@@ -466,7 +688,7 @@ export default function SchedulerPanel({
                 type="datetime-local"
                 value={defaultDateTime}
                 onChange={(e) => setDefaultDateTime(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 tabular-nums"
+                className="w-full min-h-[40px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 tabular-nums"
               />
             </div>
 
@@ -476,7 +698,7 @@ export default function SchedulerPanel({
                 disabled={
                   loading || !coreIdea.trim() || selectedPlatforms.length === 0
                 }
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 {loading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -485,8 +707,8 @@ export default function SchedulerPanel({
                 )}
                 <span>
                   {loading
-                    ? 'Adapting...'
-                    : `Adapt (${selectedPlatforms.length}) Platforms`}
+                    ? 'Generating Variations...'
+                    : `Generate (${selectedPlatforms.length}) Variations`}
                 </span>
               </button>
             </div>
@@ -500,16 +722,16 @@ export default function SchedulerPanel({
         )}
       </section>
 
-      {/* Adapted Platform Variants Workspace */}
+      {/* Platform-Adapted Drafts */}
       {variants.length > 0 && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                Platform-Adapted Drafts ({variants.length})
+                Platform-Specific Variations ({variants.length})
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Fine-tune lengths, X thread parts, and hashtags before queuing
+                Fine-tune lengths, X tweet thread parts, visual specs, and hashtags before adding to the queue
               </p>
             </div>
 
@@ -522,7 +744,7 @@ export default function SchedulerPanel({
               <button
                 type="button"
                 onClick={addAllVariantsToSchedule}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 transition-colors whitespace-nowrap"
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 transition-colors whitespace-nowrap"
               >
                 <Layers className="h-3.5 w-3.5" />
                 <span>Queue All ({variants.length})</span>
@@ -551,7 +773,7 @@ export default function SchedulerPanel({
                         {variant.platform} · {variant.headline}
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {variant.mediaSpec} · Best: {variant.bestTime}
+                        {variant.mediaSpec} · Peak: {variant.bestTime}
                       </p>
                     </div>
 
@@ -569,7 +791,9 @@ export default function SchedulerPanel({
                   </div>
 
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    <span className="font-medium text-slate-800 dark:text-slate-200">Tone:</span>{' '}
+                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                      Adapted Style:
+                    </span>{' '}
                     {variant.toneSummary}
                   </p>
 
@@ -653,7 +877,7 @@ export default function SchedulerPanel({
                       className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 transition-colors"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>Add to Schedule</span>
+                      <span>Add to Queue</span>
                     </button>
                   </div>
                 </article>
@@ -663,24 +887,291 @@ export default function SchedulerPanel({
         </section>
       )}
 
-      {/* Scheduled Multi-Platform Queue */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* 2. Optimal Posting Times & Schedule Simulation Logic Flow */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <h2 className="font-display text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>Posting Schedule Simulator &amp; Peak Traffic Time Engine</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Simulates your multi-platform rollout across 4 stages: queue ordering, peak-traffic slot scoring, platform authorization/rate-cap verification, and dispatch readiness.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Audience timezone"
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200"
+            >
+              {TIMEZONES.map((tz) => (
+                <option key={tz.id} value={tz.id}>
+                  {tz.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Publishing cadence"
+              value={cadence}
+              onChange={(e) => setCadence(e.target.value as SchedulerCadence)}
+              className="min-h-[38px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200"
+            >
+              <option value="prime">Prime Windows Only</option>
+              <option value="balanced">Balanced Daily</option>
+              <option value="high">High-Frequency</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={handleRunSimulation}
+              disabled={simLoading}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-indigo-500 disabled:opacity-50 transition-colors whitespace-nowrap"
+            >
+              {simLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {simLoading
+                  ? 'Simulating Flow...'
+                  : 'Suggest Optimal Times & Simulate'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {simError && (
+          <div className="rounded-lg border border-red-200 dark:border-red-500/35 bg-red-50 dark:bg-red-500/15 px-3 py-2 text-xs text-red-700 dark:text-red-400">
+            {simError}
+          </div>
+        )}
+
+        {simulation ? (
+          <div className="space-y-5">
+            {/* 4-Stage Logic Flow Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {simulation.stages.map((st) => (
+                <div
+                  key={st.stage}
+                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-3.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {st.stage}
+                    </span>
+                    <span
+                      className={`font-mono text-[11px] font-medium ${
+                        st.status === 'passed'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : st.status === 'blocked'
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {st.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                    {st.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* Recommended Peak Traffic Slots (Filtered to Active Selection or Top 6) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Peak Traffic Window Suggestions ({timezone})
+                </p>
+                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  Queue Avg Traffic Score: {simulation.averageCurrentScore}/100 →{' '}
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                    {simulation.averageOptimizedScore}/100
+                  </span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                {simulation.optimalSlots
+                  .filter(
+                    (s) =>
+                      selectedPlatforms.includes(s.platform) ||
+                      s.platform === platform
+                  )
+                  .slice(0, 5)
+                  .map((slot) => (
+                    <div
+                      key={slot.platform}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 p-3 flex flex-col justify-between gap-2"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {slot.platform}
+                          </span>
+                          <span className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            {slot.trafficScore}/100
+                          </span>
+                        </div>
+                        <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 tabular-nums">
+                          {slot.displayWindow}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                          {slot.rationale}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDefaultDateTime(slot.suggestedAt)}
+                        className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0D1424] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition-colors"
+                      >
+                        Use {slot.suggestedAt.slice(11, 16)} Slot
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            {/* Simulated Rollout Timeline & Policy Verdicts */}
+            {simulation.items.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Simulated Queue Rollout ({simulation.items.length} posts)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleApplyOptimalTimes}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-500/50 bg-indigo-50 dark:bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition-colors"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>Apply Optimal Peak Times to Queue</span>
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-slate-900/75 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                      <tr>
+                        <th className="py-2.5 px-3 font-medium">Post</th>
+                        <th className="py-2.5 px-3 font-medium">Current → Optimal</th>
+                        <th className="py-2.5 px-3 font-medium">Auth &amp; Daily Cap</th>
+                        <th className="py-2.5 px-3 font-medium text-right">Simulation Verdict</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                      {simulation.items.map((item) => (
+                        <tr key={item.postId}>
+                          <td className="py-2.5 px-3">
+                            <p className="font-semibold text-slate-900 dark:text-slate-100">
+                              {item.platform} · {item.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {item.stepNotes[1] || item.stepNotes[0]}
+                            </p>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            {item.currentScheduledAt.replace('T', ' ')} ({item.currentTrafficScore}) →{' '}
+                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                              {item.optimizedScheduledAt.replace('T', ' ')} ({item.optimalTrafficScore})
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                            {item.approvalMode} · {item.dailyCapUsed}/{item.dailyCapLimit}/day
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-medium whitespace-nowrap">
+                            <span
+                              className={
+                                item.verdict === 'Auto-Publish Ready' ||
+                                item.verdict === 'Already Published'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : item.verdict === 'Blocked by Policy'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-amber-600 dark:text-amber-300'
+                              }
+                            >
+                              {item.verdict}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-4 text-xs text-slate-500 dark:text-slate-400">
+            Click <strong>Suggest Optimal Times &amp; Simulate</strong> to compute platform peak-traffic windows, detect rate-cap conflicts, and preview dispatch readiness against your Platform Auth settings.
+          </div>
+        )}
+      </section>
+
+      {/* 3. Publishing Queue Management System */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
               Scheduled Multi-Platform Queue ({visibleQueue.length})
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Stored locally free of charge · Export CSV for Google Sheets or sync shoots via Workspace Ops
+              Synced with backend queue &amp; local workspace · Export CSV or run authorized queue dispatch
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {addedFeedback && (
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {addedFeedback}
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={handlePromoteQueuedToReady}
+              disabled={!scheduledPosts.some((p) => p.status === 'Queued')}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-45 whitespace-nowrap"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Approve Queued → Ready</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={publishingMode !== null}
+              onClick={() => handleRunQueuePublish('simulate')}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors whitespace-nowrap"
+            >
+              {publishingMode === 'simulate' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              <span>Simulate Queue Publish</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={publishingMode !== null}
+              onClick={() => handleRunQueuePublish('live')}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>Dispatch Live OAuth</span>
+            </button>
+
             <button
               type="button"
               disabled={visibleQueue.length === 0 || bulkHashtagLoading}
               onClick={handleBulkSuggestHashtags}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap"
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
               {bulkHashtagLoading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -688,33 +1179,48 @@ export default function SchedulerPanel({
                 <Hash className="h-3.5 w-3.5" />
               )}
               <span>
-                {bulkHashtagLoading
-                  ? 'Scoring & Tagging...'
-                  : 'AI Suggest Hashtags (All)'}
+                {bulkHashtagLoading ? 'Tagging...' : 'AI Hashtags (All)'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Export CSV (Sheets Ready)</span>
+              <span>Export CSV</span>
             </button>
+
+            {onJumpToAuth && (
+              <button
+                type="button"
+                onClick={onJumpToAuth}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Auth Policies</span>
+              </button>
+            )}
 
             {onJumpToWorkspace && (
               <button
                 type="button"
                 onClick={onJumpToWorkspace}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 whitespace-nowrap"
               >
                 <CalendarPlus className="h-3.5 w-3.5" />
-                <span>Sync Google Calendar</span>
+                <span>Sync Calendar</span>
               </button>
             )}
           </div>
         </div>
+
+        {publishNotice && (
+          <div className="rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50 dark:bg-indigo-500/15 px-3 py-2 text-xs text-indigo-800 dark:text-indigo-200">
+            {publishNotice}
+          </div>
+        )}
 
         {hashtagError && (
           <div className="rounded-lg border border-red-200 dark:border-red-500/35 bg-red-50 dark:bg-red-500/15 px-3 py-2 text-xs text-red-700 dark:text-red-400">
@@ -722,47 +1228,142 @@ export default function SchedulerPanel({
           </div>
         )}
 
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 overflow-x-auto">
-          {(['All', ...PLATFORMS] as const).map((p) => (
+        {(collisionReport.exactConflictCount > 0 ||
+          collisionReport.tightSpacingCount > 0) && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/90 dark:bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 tabular-nums">
+                  {collisionReport.exactConflictCount > 0
+                    ? `${collisionReport.exactConflictCount} same-time platform conflict(s) flagged in queue`
+                    : `${collisionReport.tightSpacingCount} tight-spacing slot(s) flagged on same platform`}
+                </p>
+                <p className="text-[11px] text-amber-800 dark:text-amber-300/90">
+                  Multiple queued posts competing in the exact same time window cannibalize reach. Apply a suggested staggered time slot per post or auto-stagger all conflicts below.
+                </p>
+              </div>
+            </div>
+
             <button
-              key={p}
               type="button"
-              onClick={() => setQueueFilter(p)}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                queueFilter === p
-                  ? 'bg-white dark:bg-[#0D1424] text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              onClick={handleAutoStaggerAll}
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0"
             >
-              {p}
+              <Clock className="h-3.5 w-3.5" />
+              <span>Auto-Stagger All Conflicts</span>
             </button>
-          ))}
+          </div>
+        )}
+
+        {/* Filter Row: Platform + Status */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 overflow-x-auto">
+            {(['All', ...PLATFORMS] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setQueueFilter(p)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  queueFilter === p
+                    ? 'bg-white dark:bg-[#0D1424] text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 shrink-0">
+            {(['All', 'Queued', 'Ready', 'Published'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  statusFilter === st
+                    ? 'bg-white dark:bg-[#0D1424] text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
           {visibleQueue.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-              No scheduled posts for {queueFilter}. Adapt an idea above to queue platform-specific posts.
+              No scheduled posts match this filter. Generate variations above to add posts to your queue.
             </div>
           ) : (
-            visibleQueue.map((post) => (
-              <div key={post.id} className="py-4 space-y-2.5">
+            visibleQueue.map((post) => {
+              const collision = collisionReport.byPostId[post.id];
+              return (
+              <div
+                key={post.id}
+                className={`py-4 space-y-2.5 ${
+                  collision
+                    ? collision.isExactConflict
+                      ? 'my-2 rounded-xl border border-amber-300 dark:border-amber-500/45 bg-amber-50/55 dark:bg-amber-500/10 px-4'
+                      : 'my-2 rounded-xl border border-slate-200 dark:border-amber-500/25 bg-amber-50/25 dark:bg-amber-500/5 px-4'
+                    : ''
+                }`}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {post.title}
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
+                      <span>{post.title}</span>
+                      {collision && (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {collision.isExactConflict
+                              ? 'Same-Time Platform Conflict'
+                              : 'Tight Platform Spacing'}
+                          </span>
+                        </span>
+                      )}
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                       <span className="font-medium text-slate-800 dark:text-slate-200">
                         {post.platform}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <CalendarClock className="h-3.5 w-3.5" />
-                        <span>{post.scheduledAt.replace('T', ' ')}</span>
-                      </span>
+                      <input
+                        aria-label={`Scheduled time for ${post.title}`}
+                        type="datetime-local"
+                        value={post.scheduledAt}
+                        onChange={(e) =>
+                          applyQueueUpdate(
+                            scheduledPosts.map((item) =>
+                              item.id === post.id
+                                ? { ...item, scheduledAt: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        className={`rounded border px-2 py-0.5 text-xs font-mono ${
+                          collision?.isExactConflict
+                            ? 'border-amber-400 dark:border-amber-500/70 bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 text-slate-700 dark:text-slate-200'
+                        }`}
+                      />
                       <span aria-hidden="true">·</span>
                       <span>{post.mediaSpec}</span>
+                      {typeof post.optimalScore === 'number' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                            Peak Fit {post.optimalScore}/100
+                          </span>
+                        </>
+                      )}
                       {post.threadParts && post.threadParts.length > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -793,11 +1394,23 @@ export default function SchedulerPanel({
                       </span>
                     </button>
 
+                    {post.status !== 'Published' && (
+                      <button
+                        type="button"
+                        disabled={publishingMode !== null}
+                        onClick={() => handleRunQueuePublish('simulate', post.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50 transition-colors whitespace-nowrap"
+                      >
+                        <Send className="h-3 w-3" />
+                        <span>Dispatch Now</span>
+                      </button>
+                    )}
+
                     <select
                       aria-label={`Schedule status for ${post.title}`}
                       value={post.status}
                       onChange={(e) =>
-                        onUpdateScheduledPosts(
+                        applyQueueUpdate(
                           scheduledPosts.map((item) =>
                             item.id === post.id
                               ? {
@@ -841,7 +1454,7 @@ export default function SchedulerPanel({
                     <button
                       type="button"
                       onClick={() =>
-                        onUpdateScheduledPosts(
+                        applyQueueUpdate(
                           scheduledPosts.filter((item) => item.id !== post.id)
                         )
                       }
@@ -856,6 +1469,34 @@ export default function SchedulerPanel({
                 <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line line-clamp-3">
                   {post.content}
                 </p>
+
+                {collision && (
+                  <div className="rounded-lg border border-amber-200 dark:border-amber-500/35 bg-white/85 dark:bg-[#0D1424]/90 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-xs font-medium text-amber-900 dark:text-amber-200 truncate">
+                        {collision.isExactConflict
+                          ? `Overlaps on ${collision.platform} at ${collision.scheduledAt.replace('T', ' ')} with: ${collision.conflictingTitles.join(', ')}`
+                          : `Within ${Math.round(collision.minSpacingMinutes / 60)}h recommended spacing on ${collision.platform} of: ${collision.conflictingTitles.join(', ')}`}
+                      </p>
+                      <p className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        Suggested staggered slot:{' '}
+                        <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                          {collision.suggestedStaggerAt.replace('T', ' ')}
+                        </span>{' '}
+                        · {collision.staggerReason}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleApplyStaggerSlot(post.id)}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>Move to {collision.suggestedStaggerAt.slice(5).replace('T', ' ')}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 {post.decisionCheck && (
                   <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-slate-600 dark:text-slate-400">
@@ -921,9 +1562,52 @@ export default function SchedulerPanel({
                   </div>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
+
+        {/* Queue Dispatch Execution Log */}
+        {publishLogs.length > 0 && (
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Queue Dispatch History ({publishLogs.length})
+            </h3>
+            <div className="space-y-1.5 max-h-56 overflow-y-auto">
+              {publishLogs.slice(0, 12).map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {log.platform} · {log.title}
+                    </span>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {log.detail}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono text-[11px] shrink-0 tabular-nums">
+                    <span
+                      className={
+                        log.outcome === 'Published'
+                          ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                          : log.outcome === 'Blocked' || log.outcome === 'Failed'
+                            ? 'text-red-600 dark:text-red-400 font-semibold'
+                            : 'text-amber-600 dark:text-amber-300 font-semibold'
+                      }
+                    >
+                      {log.outcome}
+                    </span>
+                    <span className="text-slate-400 ml-2">
+                      {log.mode} · {log.timestamp.slice(11, 19)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

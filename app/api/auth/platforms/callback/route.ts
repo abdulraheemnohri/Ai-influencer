@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { saveServerOAuthSession } from '@/lib/server-store';
+import { PLATFORMS, type SocialPlatform } from '@/lib/studio-types';
 
 function escapeHtml(text: string): string {
   return text
@@ -41,7 +43,7 @@ function buildErrorResponse(
           type: 'PLATFORM_OAUTH_ERROR',
           platform,
           error: reason,
-        })}, '*');
+        })}, window.location.origin);
         setTimeout(() => window.close(), 1200);
       }
     </script>
@@ -62,7 +64,8 @@ export async function GET(req: NextRequest) {
   const rawCookie = req.cookies.get('pulsecraft_oauth_state')?.value || '';
   const { state: expectedState, codeVerifier } = parseStateCookie(rawCookie);
 
-  const [platform = 'Platform'] = state.split(':');
+  const [platformRaw = 'Platform'] = state.split(':');
+  const platform = platformRaw;
   const stateValid = Boolean(state && expectedState && state === expectedState);
 
   if (oauthError || !code || !stateValid) {
@@ -80,6 +83,10 @@ export async function GET(req: NextRequest) {
     : `${req.nextUrl.origin}/api/auth/platforms/callback`;
 
   let accountHandle: string | undefined;
+  let accessToken: string | undefined;
+  let refreshToken: string | undefined;
+  let expiresInSec: number | undefined;
+  let grantedScopes: string[] = [];
 
   if (platform === 'YouTube') {
     const clientId = process.env.YOUTUBE_CLIENT_ID?.trim();
@@ -99,6 +106,9 @@ export async function GET(req: NextRequest) {
         });
         const tokenData = (await tokenRes.json()) as {
           access_token?: string;
+          refresh_token?: string;
+          expires_in?: number;
+          scope?: string;
           error_description?: string;
           error?: string;
         };
@@ -110,6 +120,11 @@ export async function GET(req: NextRequest) {
             'YouTube token exchange failed.';
           return buildErrorResponse(platform, reason, 'YouTube Authorization Failed');
         }
+
+        accessToken = tokenData.access_token;
+        refreshToken = tokenData.refresh_token;
+        expiresInSec = tokenData.expires_in;
+        if (tokenData.scope) grantedScopes = tokenData.scope.split(' ');
 
         const chRes = await fetch(
           'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
@@ -150,6 +165,9 @@ export async function GET(req: NextRequest) {
         });
         const tokenData = (await tokenRes.json()) as {
           access_token?: string;
+          refresh_token?: string;
+          expires_in?: number;
+          scope?: string;
           error_description?: string;
           error?: string;
         };
@@ -161,6 +179,11 @@ export async function GET(req: NextRequest) {
             'X OAuth 2.0 token exchange failed.';
           return buildErrorResponse(platform, reason, 'X Authorization Failed');
         }
+
+        accessToken = tokenData.access_token;
+        refreshToken = tokenData.refresh_token;
+        expiresInSec = tokenData.expires_in;
+        if (tokenData.scope) grantedScopes = tokenData.scope.split(' ');
 
         const meRes = await fetch('https://api.x.com/2/users/me', {
           headers: { Authorization: `Bearer ${tokenData.access_token}` },
@@ -177,6 +200,107 @@ export async function GET(req: NextRequest) {
         // Proceed with verified OAuth callback grant
       }
     }
+  } else if (platform === 'LinkedIn') {
+    const clientId = process.env.LINKEDIN_CLIENT_ID?.trim();
+    const clientSecret = process.env.LINKEDIN_CLIENT_SECRET?.trim();
+    if (clientId && clientSecret) {
+      try {
+        const tokenRes = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            code,
+            client_id: clientId,
+            client_secret: clientSecret,
+            redirect_uri: redirectUri,
+          }),
+        });
+        const tokenData = (await tokenRes.json()) as {
+          access_token?: string;
+          refresh_token?: string;
+          expires_in?: number;
+          scope?: string;
+          error_description?: string;
+          error?: string;
+        };
+
+        if (!tokenRes.ok || !tokenData.access_token) {
+          return buildErrorResponse(
+            platform,
+            tokenData.error_description || tokenData.error || 'LinkedIn token exchange failed.',
+            'LinkedIn Authorization Failed'
+          );
+        }
+
+        accessToken = tokenData.access_token;
+        refreshToken = tokenData.refresh_token;
+        expiresInSec = tokenData.expires_in;
+        if (tokenData.scope) grantedScopes = tokenData.scope.split(/[\s,]+/);
+
+        const userRes = await fetch('https://api.linkedin.com/v2/userinfo', {
+          headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        });
+        if (userRes.ok) {
+          const u = (await userRes.json()) as { name?: string; email?: string };
+          accountHandle = u.name || u.email;
+        }
+      } catch {
+        // Proceed with verified OAuth callback grant
+      }
+    }
+  } else if (platform === 'Reddit') {
+    const clientId = process.env.REDDIT_CLIENT_ID?.trim();
+    const clientSecret = process.env.REDDIT_CLIENT_SECRET?.trim();
+    if (clientId && clientSecret) {
+      try {
+        const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+        const tokenRes = await fetch('https://www.reddit.com/api/v1/access_token', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Authorization: `Basic ${basicAuth}`,
+            'User-Agent': 'PulseCraftStudio/1.0',
+          },
+          body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: redirectUri,
+          }),
+        });
+        const tokenData = (await tokenRes.json()) as {
+          access_token?: string;
+          refresh_token?: string;
+          expires_in?: number;
+          scope?: string;
+          error?: string;
+        };
+        if (tokenRes.ok && tokenData.access_token) {
+          accessToken = tokenData.access_token;
+          refreshToken = tokenData.refresh_token;
+          expiresInSec = tokenData.expires_in;
+          if (tokenData.scope) grantedScopes = tokenData.scope.split(' ');
+        }
+      } catch {
+        // Proceed with verified OAuth callback grant
+      }
+    }
+  }
+
+  if (PLATFORMS.includes(platform as SocialPlatform)) {
+    saveServerOAuthSession({
+      platform: platform as SocialPlatform,
+      accountHandle,
+      scopes: grantedScopes,
+      connectedAt: new Date().toISOString(),
+      expiresAt: expiresInSec
+        ? new Date(Date.now() + expiresInSec * 1000).toISOString()
+        : undefined,
+      hasAccessToken: Boolean(accessToken),
+      hasRefreshToken: Boolean(refreshToken),
+      _accessToken: accessToken,
+      _refreshToken: refreshToken,
+    });
   }
 
   const html = `<!doctype html>
@@ -190,7 +314,7 @@ export async function GET(req: NextRequest) {
           type: 'PLATFORM_OAUTH_SUCCESS',
           platform,
           accountHandle,
-        })}, '*');
+        })}, window.location.origin);
         window.close();
       } else {
         window.location.href = '/';

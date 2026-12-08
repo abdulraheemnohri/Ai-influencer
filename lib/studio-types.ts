@@ -256,6 +256,91 @@ export interface ScheduledPost {
   mediaSpec: string;
   scheduledAt: string;
   status: 'Queued' | 'Ready' | 'Published';
+  optimalScore?: number;
+  optimalWindowLabel?: string;
+}
+
+export type SchedulerCadence = 'prime' | 'balanced' | 'high';
+
+export interface PeakTrafficSlot {
+  platform: SocialPlatform;
+  suggestedAt: string;
+  displayWindow: string;
+  trafficScore: number;
+  peakHoursLabel: string;
+  bestDays: string[];
+  rationale: string;
+}
+
+export interface SimulatedScheduleItem {
+  postId: string;
+  platform: SocialPlatform;
+  title: string;
+  currentScheduledAt: string;
+  optimizedScheduledAt: string;
+  currentTrafficScore: number;
+  optimalTrafficScore: number;
+  authStatus: AuthConnectionStatus;
+  approvalMode: AuthApprovalMode;
+  dailyCapUsed: number;
+  dailyCapLimit: number;
+  verdict:
+    | 'Auto-Publish Ready'
+    | 'Awaiting Approval'
+    | 'Blocked by Policy'
+    | 'Rate Cap Deferred'
+    | 'Already Published';
+  stepNotes: string[];
+}
+
+export interface ScheduleSimulationResult {
+  ranAt: string;
+  timezone: string;
+  cadence: SchedulerCadence;
+  stages: Array<{
+    stage: string;
+    status: 'passed' | 'attention' | 'blocked';
+    detail: string;
+  }>;
+  optimalSlots: PeakTrafficSlot[];
+  items: SimulatedScheduleItem[];
+  averageCurrentScore: number;
+  averageOptimizedScore: number;
+  readyToPublishCount: number;
+  approvalHoldCount: number;
+  blockedCount: number;
+}
+
+export interface ScheduleCollisionInfo {
+  postId: string;
+  platform: SocialPlatform;
+  scheduledAt: string;
+  isExactConflict: boolean;
+  isTightSpacing: boolean;
+  conflictCount: number;
+  conflictingPostIds: string[];
+  conflictingTitles: string[];
+  minSpacingMinutes: number;
+  suggestedStaggerAt: string;
+  staggerReason: string;
+}
+
+export interface ScheduleCollisionReport {
+  exactConflictCount: number;
+  tightSpacingCount: number;
+  totalAffectedPosts: number;
+  byPostId: Record<string, ScheduleCollisionInfo>;
+}
+
+export interface PublishLogEntry {
+  id: string;
+  postId: string;
+  platform: SocialPlatform;
+  title: string;
+  mode: 'simulate' | 'live';
+  outcome: 'Published' | 'Held for Approval' | 'Blocked' | 'Failed';
+  detail: string;
+  timestamp: string;
 }
 
 export interface TrendingTopic {

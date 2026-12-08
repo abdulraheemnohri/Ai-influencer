@@ -16,6 +16,9 @@ import {
   ChevronUp,
   SlidersHorizontal,
   Lock,
+  Server,
+  Activity,
+  Unplug,
 } from 'lucide-react';
 import type {
   AuthApprovalMode,
@@ -39,6 +42,14 @@ interface ServerOAuthMeta {
   devPortal: string;
   setupSteps: string[];
   defaultScopes: string[];
+  serverSession?: {
+    platform: SocialPlatform;
+    accountHandle?: string;
+    scopes: string[];
+    connectedAt: string;
+    hasAccessToken: boolean;
+    hasRefreshToken: boolean;
+  } | null;
 }
 
 interface AiProviderSecretMeta {
@@ -47,6 +58,27 @@ interface AiProviderSecretMeta {
   tier: string;
   envVar: string;
   configured: boolean;
+}
+
+interface BackendApiEndpointMeta {
+  method: string;
+  path: string;
+  category: string;
+  description: string;
+}
+
+interface AuthSecurityConfigMeta {
+  stateCookie: string;
+  pkcePlatforms: string[];
+  tokenBoundary: string;
+}
+
+interface PlatformVerificationResult {
+  platform: SocialPlatform;
+  oauthReady: boolean;
+  pkceSupported: boolean;
+  checks: Array<{ name: string; passed: boolean; detail: string }>;
+  verifiedAt: string;
 }
 
 type FilterView = 'all' | 'active' | 'needs_keys' | 'server_ready';
@@ -59,9 +91,21 @@ export default function PlatformAuthPanel({
   const [originCallbackUrl, setOriginCallbackUrl] = useState('');
   const [serverMeta, setServerMeta] = useState<ServerOAuthMeta[]>([]);
   const [aiSecrets, setAiSecrets] = useState<AiProviderSecretMeta[]>([]);
+  const [apiEndpoints, setApiEndpoints] = useState<BackendApiEndpointMeta[]>([]);
+  const [authConfig, setAuthConfig] = useState<AuthSecurityConfigMeta | null>(
+    null
+  );
+  const [healthStatus, setHealthStatus] = useState<string | null>(null);
+  const [verifyingPlatform, setVerifyingPlatform] =
+    useState<SocialPlatform | null>(null);
+  const [verificationMap, setVerificationMap] = useState<
+    Partial<Record<SocialPlatform, PlatformVerificationResult>>
+  >({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showSetupGuide, setShowSetupGuide] = useState(true);
-  const [guideTab, setGuideTab] = useState<'platforms' | 'providers'>('platforms');
+  const [guideTab, setGuideTab] = useState<
+    'platforms' | 'providers' | 'apis'
+  >('platforms');
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [filterView, setFilterView] = useState<FilterView>('all');
   const [oauthNotice, setOauthNotice] = useState<{
@@ -73,19 +117,47 @@ export default function PlatformAuthPanel({
 
   const loadServerReadiness = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/platforms');
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        callbackUrl?: string;
-        originCallbackUrl?: string;
-        platforms?: ServerOAuthMeta[];
-        aiProviderSecrets?: AiProviderSecretMeta[];
-      };
-      if (data.callbackUrl) setCallbackUrl(data.callbackUrl);
-      if (data.originCallbackUrl) setOriginCallbackUrl(data.originCallbackUrl);
-      if (Array.isArray(data.platforms)) setServerMeta(data.platforms);
-      if (Array.isArray(data.aiProviderSecrets)) {
-        setAiSecrets(data.aiProviderSecrets);
+      const [authRes, healthRes] = await Promise.all([
+        fetch('/api/auth/platforms'),
+        fetch('/api/health'),
+      ]);
+      if (authRes.ok) {
+        const data = (await authRes.json()) as {
+          callbackUrl?: string;
+          originCallbackUrl?: string;
+          platforms?: ServerOAuthMeta[];
+          aiProviderSecrets?: AiProviderSecretMeta[];
+          apiEndpoints?: BackendApiEndpointMeta[];
+          authConfig?: AuthSecurityConfigMeta;
+        };
+        if (data.callbackUrl) setCallbackUrl(data.callbackUrl);
+        if (data.originCallbackUrl) {
+          setOriginCallbackUrl(data.originCallbackUrl);
+        }
+        if (Array.isArray(data.platforms)) setServerMeta(data.platforms);
+        if (Array.isArray(data.aiProviderSecrets)) {
+          setAiSecrets(data.aiProviderSecrets);
+        }
+        if (Array.isArray(data.apiEndpoints)) {
+          setApiEndpoints(data.apiEndpoints);
+        }
+        if (data.authConfig) {
+          setAuthConfig(data.authConfig);
+        }
+      }
+      if (healthRes.ok) {
+        const h = (await healthRes.json()) as {
+          ok?: boolean;
+          configuredProviders?: number;
+          totalProviders?: number;
+          queueLength?: number;
+          connectedOAuthCount?: number;
+        };
+        if (h.ok) {
+          setHealthStatus(
+            `Node Server Online · ${h.configuredProviders}/${h.totalProviders} AI Providers · ${h.queueLength} Queued · ${h.connectedOAuthCount} OAuth Sessions`
+          );
+        }
       }
     } catch {
       // ignore network error on metadata load
@@ -244,6 +316,49 @@ export default function PlatformAuthPanel({
       ...prev,
       [platform]: !prev[platform],
     }));
+  };
+
+  const handleVerifyPlatformConfig = async (auth: PlatformAuthRecord) => {
+    setVerifyingPlatform(auth.platform);
+    try {
+      const res = await fetch('/api/auth/platforms/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: auth.platform,
+          authRecord: auth,
+        }),
+      });
+      const data = (await res.json()) as PlatformVerificationResult;
+      if (res.ok && data.checks) {
+        setVerificationMap((prev) => ({
+          ...prev,
+          [auth.platform]: data,
+        }));
+      }
+    } catch {
+      // ignore network error
+    } finally {
+      setVerifyingPlatform(null);
+    }
+  };
+
+  const handleDisconnectServerSession = async (platform: SocialPlatform) => {
+    try {
+      const res = await fetch(
+        `/api/auth/platforms/verify?platform=${encodeURIComponent(platform)}`,
+        { method: 'DELETE' }
+      );
+      if (res.ok) {
+        await loadServerReadiness();
+        setOauthNotice({
+          type: 'info',
+          text: `Cleared server OAuth token session for ${platform}.`,
+        });
+      }
+    } catch {
+      // ignore
+    }
   };
 
   const authorizedCount = platformAuths.filter(
@@ -412,7 +527,7 @@ export default function PlatformAuthPanel({
               </div>
             </div>
 
-            {/* Sub-tabs for Platform OAuth Vars vs AI Provider Vars */}
+            {/* Sub-tabs for Platform OAuth Vars vs AI Provider Vars vs Backend APIs */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                 <button
@@ -436,6 +551,18 @@ export default function PlatformAuthPanel({
                   }`}
                 >
                   AI Provider Secrets ({aiSecrets.filter((p) => p.configured).length}/{aiSecrets.length} Ready)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGuideTab('apis')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${
+                    guideTab === 'apis'
+                      ? 'bg-slate-900 dark:bg-indigo-600 text-white'
+                      : 'bg-white dark:bg-[#0D1424] text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Server className="h-3.5 w-3.5" />
+                  <span>Backend Server APIs ({apiEndpoints.length})</span>
                 </button>
               </div>
 
@@ -530,7 +657,7 @@ export default function PlatformAuthPanel({
                     </tbody>
                   </table>
                 </div>
-              ) : (
+              ) : guideTab === 'providers' ? (
                 <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424]">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 dark:bg-slate-900/75 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
@@ -580,6 +707,84 @@ export default function PlatformAuthPanel({
                       ))}
                     </tbody>
                   </table>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        OAuth State &amp; Cookie Policy
+                      </p>
+                      <p className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                        {authConfig?.stateCookie ||
+                          'HttpOnly; Secure; SameSite=None; Partitioned'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        PKCE &amp; Token Isolation
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                        {authConfig?.tokenBoundary ||
+                          'Server-only session store · X S256 PKCE enabled'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        Live Server Telemetry
+                      </p>
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {healthStatus || 'Checking /api/health...'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424]">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-900/75 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">Method</th>
+                          <th className="px-3 py-2 font-semibold">Endpoint Path</th>
+                          <th className="px-3 py-2 font-semibold">Module</th>
+                          <th className="px-3 py-2 font-semibold">Purpose</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                        {apiEndpoints.map((ep) => (
+                          <tr key={ep.path} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                            <td className="px-3 py-2 font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                              {ep.method}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <code className="font-mono text-[11px] text-slate-900 dark:text-slate-100">
+                                  {ep.path}
+                                </code>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(ep.path, ep.path)}
+                                  className="text-slate-400 hover:text-slate-700"
+                                  title={`Copy ${ep.path}`}
+                                >
+                                  {copiedKey === ep.path ? (
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="h-3 w-3" />
+                                  )}
+                                </button>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                              {ep.category}
+                            </td>
+                            <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
+                              {ep.description}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -938,6 +1143,33 @@ export default function PlatformAuthPanel({
                 </div>
               )}
 
+              {/* Server Verification Result */}
+              {verificationMap[auth.platform] && (
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 p-3 space-y-1.5 text-[11px]">
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">
+                    Server Config Verification ({verificationMap[auth.platform]!.verifiedAt.slice(11, 19)})
+                  </p>
+                  <div className="space-y-1">
+                    {verificationMap[auth.platform]!.checks.map((chk) => (
+                      <div key={chk.name} className="flex items-start justify-between gap-2">
+                        <span className="font-medium text-slate-700 dark:text-slate-300">
+                          {chk.name}
+                        </span>
+                        <span
+                          className={
+                            chk.passed
+                              ? 'text-emerald-700 dark:text-emerald-400 text-right'
+                              : 'text-amber-700 dark:text-amber-300 text-right'
+                          }
+                        >
+                          {chk.detail}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Card Footer Actions */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
                 <div className="flex flex-wrap items-center gap-2">
@@ -950,6 +1182,31 @@ export default function PlatformAuthPanel({
                     <KeyRound className="h-3.5 w-3.5" />
                     <span>Connect OAuth</span>
                   </button>
+
+                  <button
+                    type="button"
+                    disabled={verifyingPlatform === auth.platform}
+                    onClick={() => handleVerifyPlatformConfig(auth)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-50"
+                  >
+                    <Activity className="h-3.5 w-3.5 text-indigo-500" />
+                    <span>
+                      {verifyingPlatform === auth.platform
+                        ? 'Verifying...'
+                        : 'Verify Config'}
+                    </span>
+                  </button>
+
+                  {meta?.serverSession?.hasAccessToken && (
+                    <button
+                      type="button"
+                      onClick={() => handleDisconnectServerSession(auth.platform)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-red-600"
+                    >
+                      <Unplug className="h-3.5 w-3.5" />
+                      <span>Clear Session</span>
+                    </button>
+                  )}
 
                   {isRevoked ? (
                     <button

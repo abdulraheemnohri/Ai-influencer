@@ -1,0 +1,132 @@
+import {
+  DEFAULT_SCHEDULED_POSTS,
+  type PublishLogEntry,
+  type ScheduledPost,
+  type SocialPlatform,
+} from '@/lib/studio-types';
+
+export interface ServerOAuthSession {
+  platform: SocialPlatform;
+  accountHandle?: string;
+  scopes: string[];
+  connectedAt: string;
+  expiresAt?: string;
+  hasAccessToken: boolean;
+  hasRefreshToken: boolean;
+  // Tokens remain strictly server-side and are never serialized to client responses
+  _accessToken?: string;
+  _refreshToken?: string;
+}
+
+export interface SanitizedOAuthSession {
+  platform: SocialPlatform;
+  accountHandle?: string;
+  scopes: string[];
+  connectedAt: string;
+  expiresAt?: string;
+  hasAccessToken: boolean;
+  hasRefreshToken: boolean;
+}
+
+interface PulseCraftServerState {
+  queue: ScheduledPost[];
+  publishLogs: PublishLogEntry[];
+  oauthSessions: Partial<Record<SocialPlatform, ServerOAuthSession>>;
+}
+
+const globalForStore = globalThis as unknown as {
+  __pulsecraftServerStore?: PulseCraftServerState;
+};
+
+function getStore(): PulseCraftServerState {
+  if (!globalForStore.__pulsecraftServerStore) {
+    globalForStore.__pulsecraftServerStore = {
+      queue: [...DEFAULT_SCHEDULED_POSTS],
+      publishLogs: [],
+      oauthSessions: {},
+    };
+  }
+  return globalForStore.__pulsecraftServerStore;
+}
+
+export function getServerQueue(): ScheduledPost[] {
+  return [...getStore().queue];
+}
+
+export function setServerQueue(next: ScheduledPost[]): ScheduledPost[] {
+  const store = getStore();
+  store.queue = [...next];
+  return [...store.queue];
+}
+
+export function addToServerQueue(items: ScheduledPost[]): ScheduledPost[] {
+  const store = getStore();
+  const existingIds = new Set(store.queue.map((p) => p.id));
+  const fresh = items.filter((item) => !existingIds.has(item.id));
+  store.queue = [...fresh, ...store.queue];
+  return [...store.queue];
+}
+
+export function updateServerQueuePost(
+  postId: string,
+  patch: Partial<ScheduledPost>
+): ScheduledPost[] {
+  const store = getStore();
+  store.queue = store.queue.map((item) =>
+    item.id === postId ? { ...item, ...patch, id: item.id } : item
+  );
+  return [...store.queue];
+}
+
+export function deleteServerQueuePost(postId: string): ScheduledPost[] {
+  const store = getStore();
+  store.queue = store.queue.filter((item) => item.id !== postId);
+  return [...store.queue];
+}
+
+export function getPublishLogs(): PublishLogEntry[] {
+  return [...getStore().publishLogs];
+}
+
+export function appendPublishLogs(entries: PublishLogEntry[]): PublishLogEntry[] {
+  const store = getStore();
+  store.publishLogs = [...entries, ...store.publishLogs].slice(0, 50);
+  return [...store.publishLogs];
+}
+
+export function saveServerOAuthSession(session: ServerOAuthSession): void {
+  const store = getStore();
+  store.oauthSessions[session.platform] = session;
+}
+
+export function removeServerOAuthSession(platform: SocialPlatform): void {
+  const store = getStore();
+  delete store.oauthSessions[platform];
+}
+
+export function getServerOAuthSession(
+  platform: SocialPlatform
+): ServerOAuthSession | undefined {
+  return getStore().oauthSessions[platform];
+}
+
+export function listSanitizedOAuthSessions(): Partial<
+  Record<SocialPlatform, SanitizedOAuthSession>
+> {
+  const sessions = getStore().oauthSessions;
+  const out: Partial<Record<SocialPlatform, SanitizedOAuthSession>> = {};
+  for (const [key, value] of Object.entries(sessions)) {
+    if (!value) continue;
+    const p = key as SocialPlatform;
+    out[p] = {
+      platform: value.platform,
+      accountHandle: value.accountHandle,
+      scopes: value.scopes,
+      connectedAt: value.connectedAt,
+      expiresAt: value.expiresAt,
+      hasAccessToken: value.hasAccessToken,
+      hasRefreshToken: value.hasRefreshToken,
+    };
+  }
+  return out;
+}
