@@ -26,7 +26,7 @@ async function ollamaFetch(path: string, init?: RequestInit, timeoutMs = 5000): 
     ...init,
     signal: AbortSignal.timeout(timeoutMs),
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    headers: { 'Content-Type': 'application/json' },
   });
 }
 
