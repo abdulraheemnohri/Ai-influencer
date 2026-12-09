@@ -52,6 +52,18 @@ test('private webhook targets require an explicit opt-in', () => {
     'http:',
   );
   assert.equal(isAllowedWebhookAddress('127.0.0.1', true), true);
+  assert.equal(isAllowedWebhookAddress('10.24.1.4', true), true);
+  assert.equal(isAllowedWebhookAddress('192.168.1.20', true), true);
+  assert.equal(isAllowedWebhookAddress('100.75.1.4', true), true);
+  assert.equal(isAllowedWebhookAddress('fc00::1', true), true);
+  assert.equal(isAllowedWebhookAddress('8.8.8.8', true), true);
+  // The opt-in does not permit cloud metadata, link-local, multicast,
+  // unspecified, or reserved addresses.
+  assert.equal(isAllowedWebhookAddress('169.254.169.254', true), false);
+  assert.equal(isAllowedWebhookAddress('224.0.0.1', true), false);
+  assert.equal(isAllowedWebhookAddress('0.0.0.0', true), false);
+  assert.equal(isAllowedWebhookAddress('fe80::1', true), false);
+  assert.equal(isAllowedWebhookAddress('ff02::1', true), false);
 });
 
 test('only a successful JSON webhook receipt can establish publication', () => {
