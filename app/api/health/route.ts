@@ -76,6 +76,12 @@ export const BACKEND_API_CATALOG = [
     description: 'Reads, updates, or resets workspace config, cadence, timezone, and automation guardrails',
   },
   {
+    method: 'GET/POST/DELETE',
+    path: '/api/local-ai',
+    category: 'Local AI',
+    description: 'Loopback-only Ollama model discovery, download, deletion, and local chat inference',
+  },
+  {
     method: 'GET',
     path: '/api/auth/platforms',
     category: 'Authorization',
@@ -121,7 +127,7 @@ export const BACKEND_API_CATALOG = [
     method: 'GET/POST',
     path: '/api/ai/providers',
     category: 'AI Providers',
-    description: 'Catalog & multi-provider testing (Gemini, Groq, OpenRouter, OpenAI, Anthropic, Mistral)',
+    description: 'Catalog & multi-provider testing (Gemini, Groq, OpenRouter, OpenAI, Anthropic, Mistral, Ollama local)',
   },
   {
     method: 'GET',
@@ -144,7 +150,7 @@ export const BACKEND_API_CATALOG = [
 ];
 
 export async function GET() {
-  const providers = getAiProvidersCatalog();
+  const providers = await getAiProvidersCatalog();
   const configuredProviders = providers.filter((p) => p.configured).length;
   const oauthSessions = listSanitizedOAuthSessions();
 
