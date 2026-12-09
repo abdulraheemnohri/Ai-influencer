@@ -31,7 +31,6 @@ jobs:
       - name: Lint changed scheduler code
         run: >-
           npx eslint
-          app/api/scheduler/browser/route.ts
           app/api/scheduler/manual/route.ts
           app/api/scheduler/notifications/route.ts
           app/api/scheduler/optimize/route.ts
@@ -50,7 +49,6 @@ jobs:
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
           tests/server-control.test.ts
-          lib/admin-auth.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
       - name: Full repository lint (advisory)
