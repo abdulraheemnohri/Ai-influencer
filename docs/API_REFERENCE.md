@@ -108,3 +108,8 @@ Returns the local browser feature status, opens a platform page in the persisten
 ### Server-owned publishing policy
 
 The scheduler and publisher read platform authorization policy from the server-side state store. The browser cannot override queue contents, connection status, daily caps, or connector URLs by including them in a publish request. PUT /api/auth/platforms accepts editable policy fields only; connected states are set by connector flows, and webhook URLs/tokens are excluded from the policy persistence file. These settings are stored alongside queue state in the local JSON file.
+
+
+### Admin authorization for server mutations
+
+Use `Authorization: Bearer <PULSECRAFT_ADMIN_TOKEN>` for server-owned queue reads and mutations, publishing dispatch, manual confirmation/skip, due-reminder polling, schedule optimization, browser-assistance status/lifecycle, and project-settings writes/reset. Mutating browser requests also require a same-origin `Origin` header. The Server Control Center, Scheduler, and Platform Connectors screens share the admin token in app memory; it is never returned by server APIs. Set the token in `.env.local` on the host and do not commit it.
