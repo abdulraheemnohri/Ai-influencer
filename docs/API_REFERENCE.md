@@ -87,7 +87,7 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 | `/api/workspace/forms` | `POST` | Manages brand intake Forms |
 
 
-### `GET /api/scheduler/notifications`
+### `POST /api/scheduler/notifications`
 Checks scheduled posts against the configured workspace timezone, moves due drafts to `awaiting_creator`, and returns the updated queue. Client polling runs while the Scheduler screen is open.
 
 ### `POST /api/scheduler/manual`
