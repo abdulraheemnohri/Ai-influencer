@@ -170,3 +170,8 @@ Public webhook URLs must use HTTPS on port 443 and resolve only to public IP add
 A generic HTTP 2xx means only that the webhook accepted a request. To mark a post as Published, the receiver must return an `application/json` response with `{"published":true,"platformPostId":"..."}`. If this receipt is absent or the network result is uncertain, PulseCraft moves the post to creator confirmation and will not blindly retry it. This prevents an accepted-but-unconfirmed webhook from being reported as published or duplicated.
 
 For a trusted local/LAN receiver such as a self-hosted n8n instance, explicitly set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` in the server environment. This permits private addresses, HTTP, and non-standard ports; only enable it when the webhook destination is under your control.
+
+
+### Duplicate-dispatch protection
+
+The self-hosted server takes a per-post in-flight lock before dispatching a batch. A second request for the same post receives HTTP 409 while the first request is in progress. Manual confirm/skip actions share the same lock. After a webhook or official API network timeout, or another uncertain response, the post is moved to creator confirmation and excluded from further automatic/live dispatch until the creator resolves it. Queue state patches are merged into the latest server queue before the state file and audit entries are persisted, so an async platform request does not overwrite unrelated queue edits. The lock is process-local, matching the single-instance JSON-store deployment model.
