@@ -510,7 +510,7 @@ export default function InfluencerStudioApp() {
         }),
         fetch('/api/scheduler/queue', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
           body: JSON.stringify({ action: 'sync', posts: scheduledPosts }),
         }),
       ]);
