@@ -64,6 +64,10 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 | `/api/ai/trends` | `POST` | Real-time platform trend tracking with velocity & sponsor safety checks |
 | `/api/ai/match` | `POST` | Brand & sponsor matching analysis |
 | `/api/ai/deep-research` | `POST` | Multi-step deep creator market research |
+| `/api/local-ai` | `GET` | Lists installed Ollama models and local runtime availability (admin token required) |
+| `/api/local-ai` | `POST` | Explicitly pulls a model or runs local-only chat inference (admin token + same-origin required) |
+| `/api/local-ai` | `DELETE` | Deletes an installed local model (admin token + same-origin required) |
+| `/api/ai/providers` | `POST` | Tests a selected cloud or local provider (admin token + same-origin required) |
 | `/api/ai/providers` | `GET` | Lists Gemini Free/Pro + OpenAI/Anthropic/Groq/OpenRouter/Mistral/Ollama availability (`configured: boolean`) |
 | `/api/workflows/execute` | `POST` | Executes automated trigger → Decision 1 gate → AI provider → Auth gate pipeline |
 
