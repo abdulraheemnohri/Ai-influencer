@@ -2,7 +2,7 @@ import http from 'node:http';
 import { parse } from 'node:url';
 import next from 'next';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { startSchedulerWorker } from '@/lib/scheduler-worker';
+import { startSchedulerWorker } from './lib/scheduler-worker';
 import {
   GoogleGenAI,
   Modality,
