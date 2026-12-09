@@ -1,12 +1,12 @@
 # Installation & Self-Hosting Guide
 
-Complete guide to installing, configuring, and self-hosting **PulseCraft — Influencer AI Agent Studio** across every major package manager, Node version manager, operating system, process supervisor, container runtime, and cloud provider.
+Complete guide to installing, configuring, and self-hosting **PulseCraft — Influencer AI Agent Studio** across major package managers, Node version managers, operating systems, process supervisors, and long-running Node.js hosts.
 
 ---
 
 ## 1. System Prerequisites
 
-- **Runtime**: Node.js `24.12+` (LTS) (or **Bun `1.1+`**)
+- **Runtime**: Node.js `24.12+` (LTS). Bun may be used as a package manager, but Node.js remains the production runtime.
 - **Git**: `2.30+`
 - **Gemini API Key**: Required for AI features — create one at [Google AI Studio](https://aistudio.google.com/apikey)
 - **Port**: `3000` available (`PORT` env var overrides default `3000`)
@@ -18,8 +18,8 @@ Complete guide to installing, configuring, and self-hosting **PulseCraft — Inf
 ### `nvm` (macOS / Linux / WSL2)
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-nvm install 24
-nvm use 22
+nvm install 24.12.0
+nvm use 24.12.0
 ```
 
 ### `fnm` (Fast Node Manager — Windows / macOS / Linux)
@@ -30,7 +30,7 @@ fnm install 24 && fnm use 24
 
 # Windows (PowerShell)
 winget install Schniz.fnm
-fnm install 22; fnm use 22
+fnm install 24.12.0; fnm use 24.12.0
 ```
 
 ### `volta` (Cross-Platform Deterministic Toolchain)
@@ -164,7 +164,7 @@ cd Ai-influencer
 cp .env.example .env.local
 nano .env.local
 npm install && npm run build
-NODE_ENV=production npx tsx server.ts
+npm run start
 ```
 
 ### Android Local Self-Hosting (Termux)
@@ -172,6 +172,7 @@ Install **Termux** from F-Droid or GitHub Releases (not Google Play):
 ```bash
 pkg update && pkg upgrade -y
 pkg install -y nodejs-lts git
+node --version  # Must be v24.12.0 or newer
 git clone https://github.com/abdulraheemnohri/Ai-influencer.git
 cd Ai-influencer
 cp .env.example .env.local
@@ -276,7 +277,7 @@ studio.yourdomain.com {
 
 ---
 
-## 7. Cloud Hosting Notes (Cloud Run, Railway, Fly.io)
+## 8. Cloud Hosting Notes (Cloud Run, Railway, Fly.io)
 
 1. Set **Build Command**: `npm install && npm run build`
 2. Set **Start Command**: `npm run start`
