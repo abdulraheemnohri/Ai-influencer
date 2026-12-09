@@ -169,7 +169,7 @@ export async function POST(req: NextRequest) {
 
     const targetPosts = body.postId
       ? queue.filter((p) => p.id === body.postId)
-      : queue.filter((p) => p.status !== 'Published');
+      : queue.filter((p) => p.status !== 'Published' && p.manualPublishState !== 'skipped');
 
     if (targetPosts.length === 0) {
       return NextResponse.json(
