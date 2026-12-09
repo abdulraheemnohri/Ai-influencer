@@ -18,7 +18,7 @@ PulseCraft is distributed as a multi-architecture OCI container image through Gi
    ```
 
 4. The `Publish PulseCraft to GitHub Container Registry` workflow runs tests, TypeScript, production build, and builds `linux/amd64` + `linux/arm64` images.
-5. The workflow pushes the version tag and `latest` to GHCR, with provenance and SBOM attestations.
+5. The workflow pushes the version tag and `latest` to GHCR (manual workflow dispatches publish a SHA-tagged build), with provenance and SBOM attestations.
 
 The workflow uses the repository-scoped `GITHUB_TOKEN` and `packages: write`; no personal access token is required for the release workflow. The first published package may default to private visibility. Review package visibility in GitHub Packages before sharing it publicly.
 
