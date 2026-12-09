@@ -2,7 +2,7 @@
 # ==============================================================================
 # PulseCraft Influencer AI Agent Studio — Production Debian Deployment Script
 # Target: Linux Debian 11 (Bullseye) / Debian 12 (Bookworm)
-# Architecture: Node.js 22 LTS + systemd supervisor + Nginx Reverse Proxy (WS)
+# Architecture: Node.js 24 LTS + systemd supervisor + Nginx Reverse Proxy (WS)
 # Mode: Private Personnel Studio (Non-Public)
 # Repository: https://github.com/abdulraheemnohri/Ai-influencer
 # ==============================================================================
@@ -55,13 +55,15 @@ echo -e "\n${CYAN}==> [1/7] Updating apt package lists and installing core depen
 apt-get update -y
 apt-get install -y curl wget git build-essential ufw nginx
 
-# 5. Check / Install Node.js 22 LTS via official NodeSource
+# 5. Check / Install Node.js 24 LTS via official NodeSource
 echo -e "\n${CYAN}==> [2/7] Checking Node.js runtime version...${NC}"
 NODE_NEEDS_INSTALL=false
 if command -v node >/dev/null 2>&1; then
-  NODE_VER=$(node -v | sed 's/v//' | cut -d'.' -f1)
-  if [[ "$NODE_VER" -lt 20 ]]; then
-    echo -e "${YELLOW}[NOTICE] Installed Node.js version $(node -v) is older than v20. Upgrading to Node 22 LTS...${NC}"
+  NODE_VER=$(node -v | sed 's/v//')
+  NODE_MAJOR=$(echo "$NODE_VER" | cut -d'.' -f1)
+  NODE_MINOR=$(echo "$NODE_VER" | cut -d'.' -f2)
+  if [[ "$NODE_MAJOR" -lt 24 || ( "$NODE_MAJOR" -eq 24 && "$NODE_MINOR" -lt 12 ) ]]; then
+    echo -e "${YELLOW}[NOTICE] Installed Node.js version $(node -v) is older than v24.12. Upgrading to Node 24 LTS...${NC}"
     NODE_NEEDS_INSTALL=true
   else
     echo -e "${GREEN}[OK] Node.js $(node -v) is already installed.${NC}"
@@ -71,8 +73,8 @@ else
 fi
 
 if [[ "$NODE_NEEDS_INSTALL" = true ]]; then
-  echo -e "${BLUE}[INFO] Adding NodeSource Node.js 22.x repository for Debian...${NC}"
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  echo -e "${BLUE}[INFO] Adding NodeSource Node.js 24.x repository for Debian...${NC}"
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
   apt-get install -y nodejs
   echo -e "${GREEN}[OK] Installed Node.js $(node -v) and npm $(npm -v).${NC}"
 fi
