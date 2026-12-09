@@ -66,6 +66,8 @@ interface EnvChecklistRow {
   ownerLabel: string;
   tierOrRole: string;
   configured: boolean;
+  statusLabel?: string;
+  statusTone?: 'success' | 'warning' | 'neutral';
   portalUrl?: string;
   portalLabel?: string;
 }
@@ -135,6 +137,7 @@ export default function SettingsPanel({
   const [originCallbackUrl, setOriginCallbackUrl] = useState('');
   const [appUrlConfigured, setAppUrlConfigured] = useState(false);
   const [platformMeta, setPlatformMeta] = useState<ServerOAuthMeta[]>([]);
+  const [runtimeSettings, setRuntimeSettings] = useState<Array<{ envVar: string; ownerLabel: string; tierOrRole: string; configured: boolean; statusLabel: string; statusTone: 'success' | 'warning' | 'neutral' }>>([]);
   const [providers, setProviders] = useState<AiProviderInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -158,6 +161,7 @@ export default function SettingsPanel({
           originCallbackUrl?: string;
           appUrlConfigured?: boolean;
           platforms?: ServerOAuthMeta[];
+          runtimeSettings?: Array<{ envVar: string; ownerLabel: string; tierOrRole: string; configured: boolean; statusLabel: string; statusTone: 'success' | 'warning' | 'neutral' }>;
         };
         if (authData.callbackUrl) setCallbackUrl(authData.callbackUrl);
         if (authData.originCallbackUrl) {
@@ -167,6 +171,7 @@ export default function SettingsPanel({
         if (Array.isArray(authData.platforms)) {
           setPlatformMeta(authData.platforms);
         }
+        if (Array.isArray(authData.runtimeSettings)) setRuntimeSettings(authData.runtimeSettings);
       }
       if (provRes.ok) {
         const provData = (await provRes.json()) as {
@@ -244,12 +249,26 @@ export default function SettingsPanel({
     });
   }
 
+  for (const setting of runtimeSettings) {
+    envRows.push({
+      envVar: setting.envVar,
+      group: 'Runtime',
+      ownerLabel: setting.ownerLabel,
+      tierOrRole: setting.tierOrRole,
+      configured: setting.configured,
+      statusLabel: setting.statusLabel,
+      statusTone: setting.statusTone,
+    });
+  }
+
   envRows.push({
     envVar: 'APP_URL',
     group: 'Runtime',
     ownerLabel: 'Cloud Run / Preview Host',
     tierOrRole: 'OAuth Callback Origin',
     configured: appUrlConfigured,
+    statusLabel: appUrlConfigured ? 'Configured' : 'Falls back to the active request origin',
+    statusTone: appUrlConfigured ? 'success' : 'neutral',
   });
 
   const configuredCount = envRows.filter((r) => r.configured).length;
@@ -857,16 +876,16 @@ export default function SettingsPanel({
                     {row.group} · {row.tierOrRole}
                   </td>
                   <td className="px-3.5 py-2.5">
-                    {row.configured ? (
-                      <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                        Configured
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        <span>Missing in Settings → Secrets</span>
-                      </span>
-                    )}
+                    <span className={`inline-flex items-center gap-1 font-medium ${
+                      row.statusTone === 'warning' || (!row.statusTone && !row.configured)
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : row.statusTone === 'neutral'
+                          ? 'text-slate-500 dark:text-slate-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                    }`}>
+                      {!row.configured && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+                      {row.statusLabel || (row.configured ? 'Configured' : 'Missing in Settings → Secrets')}
+                    </span>
                   </td>
                   <td className="px-3.5 py-2.5">
                     {row.portalUrl ? (
@@ -920,10 +939,14 @@ export default function SettingsPanel({
                 <span aria-hidden="true">·</span>
                 <span
                   className={`font-medium ${
-                    row.configured ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'
+                    row.statusTone === 'warning' || (!row.statusTone && !row.configured)
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : row.statusTone === 'neutral'
+                        ? 'text-slate-500 dark:text-slate-400'
+                        : 'text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
-                  {row.configured ? 'Configured' : 'Missing'}
+                  {row.statusLabel || (row.configured ? 'Configured' : 'Missing')}
                 </span>
               </div>
               {row.portalUrl && (
