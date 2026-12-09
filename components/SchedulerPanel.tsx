@@ -1985,9 +1985,11 @@ export default function SchedulerPanel({
                       className={
                         log.outcome === 'Published'
                           ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                          : log.outcome === 'Blocked' || log.outcome === 'Failed'
-                            ? 'text-red-600 dark:text-red-400 font-semibold'
-                            : 'text-amber-600 dark:text-amber-300 font-semibold'
+                          : log.outcome === 'Skipped'
+                            ? 'text-slate-500 dark:text-slate-400 font-semibold'
+                            : log.outcome === 'Blocked' || log.outcome === 'Failed'
+                              ? 'text-red-600 dark:text-red-400 font-semibold'
+                              : 'text-amber-600 dark:text-amber-300 font-semibold'
                       }
                     >
                       {log.outcome}
