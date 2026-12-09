@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import { optimizeAndAuditSchedule } from '@/lib/schedule-engine';
 import {
   getServerControlConfig,
@@ -7,13 +8,10 @@ import {
   getServerQueue,
   setServerQueue,
 } from '@/lib/server-store';
-import type {
-  PlatformAuthRecord,
-  ScheduledPost,
-  SchedulerCadence,
-} from '@/lib/studio-types';
+import type { SchedulerCadence } from '@/lib/studio-types';
 
 export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const projectConfig = getServerProjectConfig();
   const timezone =
     req.nextUrl.searchParams.get('timezone') || projectConfig.timezone;
@@ -37,6 +35,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const origin = req.headers.get('origin');
   if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
