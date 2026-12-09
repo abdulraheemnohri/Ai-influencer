@@ -34,6 +34,8 @@ jobs:
           app/api/scheduler/browser/route.ts
           app/api/scheduler/manual/route.ts
           app/api/scheduler/notifications/route.ts
+          app/api/scheduler/optimize/route.ts
+          app/api/scheduler/browser/route.ts
           app/api/scheduler/publish/route.ts
           app/api/scheduler/queue/route.ts
           app/api/auth/platforms/route.ts
