@@ -5,7 +5,6 @@ import { hasVerifiedWebhookPublication, postWebhookJson, validateWebhookUrl, Web
 import {
   commitServerQueueAndLogs,
   getDirectConnectorSession,
-  getPublishLogs,
   getServerOAuthSession,
   getServerControlConfig,
   getServerPlatformAuths,
