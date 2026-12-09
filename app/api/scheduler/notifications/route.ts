@@ -15,6 +15,8 @@ export async function POST(req: NextRequest) {
     const now = Date.now();
     const queue = getServerQueue();
     const due = queue.filter((post) => {
+      // Auto-reminders only surface posts already cleared through the existing Ready/approval gate.
+      if (post.status !== 'Ready') return false;
       if (post.status === 'Published' || post.manualPublishState === 'confirmed' || post.manualPublishState === 'skipped') return false;
       if (post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened') return false;
       const instant = scheduledInstant(post.scheduledAt, config.timezone || 'UTC');
