@@ -109,7 +109,7 @@ export const BACKEND_API_CATALOG = [
     method: 'WS',
     path: '/ws/live',
     category: 'Realtime Voice',
-    description: 'Bidi WebSocket proxy on server.ts for Gemini 4 Live Voice & Transcription',
+    description: 'Gemini Live voice/transcription proxy with strict Origin validation, 1 MiB payload ceiling, and concurrent session cap',
   },
 ];
 
