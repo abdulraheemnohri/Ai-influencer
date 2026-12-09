@@ -188,6 +188,7 @@ const TABLET_RAIL_TABS: StudioTab[] = [
   'research',
   'media',
   'auth',
+  'server',
   'settings',
 ];
 
