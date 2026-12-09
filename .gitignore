@@ -5,3 +5,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local scheduler state and browser session data
+data/
+.playwright/
