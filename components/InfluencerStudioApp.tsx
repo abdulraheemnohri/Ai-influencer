@@ -1134,6 +1134,7 @@ export default function InfluencerStudioApp() {
 
               {activeTab === 'providers' && (
                 <AiProvidersPanel
+                  adminToken={serverAdminToken}
                   defaultProviderId={defaultProvider.providerId}
                   defaultModelId={defaultProvider.modelId}
                   onSelectDefaultProvider={persistDefaultProvider}
