@@ -3,7 +3,7 @@ import { hasValidAdminToken } from '@/lib/admin-auth';
 import { workspaceDayKey } from '@/lib/scheduler-worker-policy';
 import { hasVerifiedWebhookPublication, postWebhookJson, validateWebhookUrl, WebhookValidationError } from '@/lib/webhook-security';
 import {
-  appendPublishLogs,
+  commitServerQueueAndLogs,
   getDirectConnectorSession,
   getPublishLogs,
   getServerOAuthSession,
@@ -11,7 +11,6 @@ import {
   getServerPlatformAuths,
   getServerProjectConfig,
   getServerQueue,
-  setServerQueue,
 } from '@/lib/server-store';
 import {
   type PublishLogEntry,
@@ -466,13 +465,12 @@ export async function POST(req: NextRequest) {
       }
       return p;
     });
-    setServerQueue(updatedQueue);
-    appendPublishLogs(logs);
+    const committed = commitServerQueueAndLogs(updatedQueue, logs);
 
     return NextResponse.json({
-      posts: updatedQueue,
+      posts: committed.queue,
       runLogs: logs,
-      logs: getPublishLogs(),
+      logs: committed.logs,
       publishedCount: publishedIds.size,
       manualReadyCount: awaitingManualIds.size,
     });
