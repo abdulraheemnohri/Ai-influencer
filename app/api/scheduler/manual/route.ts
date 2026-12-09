@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import {
   appendPublishLogs,
   getServerQueue,
@@ -10,6 +11,9 @@ import type { PublishLogEntry } from '@/lib/studio-types';
 type ManualAction = 'opened' | 'confirm' | 'skip';
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) {
+    return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  }
   try {
     const origin = req.headers.get('origin');
     if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
