@@ -50,7 +50,8 @@ function sanitizeProjectConfigPatch(
   return patch;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   return NextResponse.json({
     config: getServerProjectConfig(),
     updatedAt: new Date().toISOString(),
