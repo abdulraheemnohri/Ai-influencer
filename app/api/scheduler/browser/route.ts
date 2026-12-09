@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { SocialPlatform } from '@/lib/studio-types';
+import type { BrowserContext as PlaywrightBrowserContext } from 'playwright';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,16 +21,18 @@ const urls: Record<SocialPlatform, string> = {
   Reddit: 'https://www.reddit.com/submit',
 };
 
-type BrowserContext = Awaited<ReturnType<typeof import('playwright')['chromium']['launchPersistentContext']>>;
+type BrowserContext = PlaywrightBrowserContext;
 const browserGlobal = globalThis as typeof globalThis & { __pulsecraftBrowserContext?: BrowserContext };
 
 function enabled() {
   return process.env.PULSECRAFT_BROWSER_AUTOMATION_ENABLED === 'true';
 }
 
-function sameOrigin(req: NextRequest) {
+function isLocalRequest(req: NextRequest) {
+  const host = req.nextUrl.hostname.toLowerCase();
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
   const origin = req.headers.get('origin');
-  return !origin || new URL(origin).origin === req.nextUrl.origin;
+  return loopback && !!origin && new URL(origin).origin === req.nextUrl.origin;
 }
 
 export async function GET() {
@@ -52,7 +55,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!sameOrigin(req)) return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
+  if (!isLocalRequest(req)) return NextResponse.json({ error: 'Browser assistance is restricted to same-origin localhost requests.' }, { status: 403 });
   if (!enabled()) return NextResponse.json({ error: 'Browser assistance is disabled. Enable it in the local server environment first.' }, { status: 403 });
 
   try {
