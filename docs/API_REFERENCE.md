@@ -6,10 +6,10 @@ All REST endpoints run under `/api/*` via Next.js App Router, and live audio str
 
 ## 1. System Health
 
-### `GET /api/server/control` (localhost only)
+### `GET /api/server/control` (localhost or admin token)
 Returns server runtime telemetry, storage writability, queue counts, and effective browser-assistance state. It does not expose secret values or filesystem paths.
 
-### `PUT /api/server/control` (same-origin localhost only)
+### `PUT /api/server/control` (same-origin localhost or admin token)
 Persists scheduler enablement, due-reminder enablement, browser-assistance request, queue limit, and publish-log retention. Environment-level secrets and process restart controls remain outside the web UI.
 
 ### `GET /api/health`
