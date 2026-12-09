@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
 import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
+import { PLATFORM_PUBLISH_CAPABILITIES } from '@/lib/platform-capabilities';
 import { sanitizePlatformAuths } from '@/lib/platform-policy';
 import {
   getEffectivePlatformAuths,
@@ -160,6 +161,7 @@ export async function GET(req: NextRequest) {
 
     return {
       platform,
+      publishCapability: PLATFORM_PUBLISH_CAPABILITIES[platform],
       oauthReady,
       clientIdConfigured,
       clientSecretConfigured,
