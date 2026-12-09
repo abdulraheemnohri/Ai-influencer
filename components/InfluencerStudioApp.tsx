@@ -28,6 +28,7 @@ import {
   Smartphone,
   Tablet,
   AlertTriangle,
+  Server,
 } from 'lucide-react';
 import LiteRtPanel from '@/components/LiteRtPanel';
 import DashboardPanel from '@/components/DashboardPanel';
@@ -42,6 +43,7 @@ import PlatformAuthPanel from '@/components/PlatformAuthPanel';
 import AiProvidersPanel from '@/components/AiProvidersPanel';
 import WorkspaceOpsPanel from '@/components/WorkspaceOpsPanel';
 import SettingsPanel from '@/components/SettingsPanel';
+import ServerControlCenter from '@/components/ServerControlCenter';
 import ConfigurationDock from '@/components/ConfigurationDock';
 import { detectScheduleCollisions } from '@/lib/schedule-engine';
 import { STUDIO_IMAGES } from '@/lib/studio-assets';
@@ -155,6 +157,12 @@ const NAV_ITEMS: Array<{
     label: 'LiteRT-LM CLI',
     shortLabel: 'LiteRT',
     icon: <Terminal className="h-4 w-4" />,
+  },
+  {
+    id: 'server',
+    label: 'Server Control',
+    shortLabel: 'Server',
+    icon: <Server className="h-4 w-4" />,
   },
   {
     id: 'settings',
@@ -1137,7 +1145,7 @@ export default function InfluencerStudioApp() {
                 />
               )}
 
-              {activeTab === 'litert' && <LiteRtPanel />}
+              {activeTab === 'litert' && <LiteRtPanel />}\n\n              {activeTab === 'server' && <ServerControlCenter />}
 
               {activeTab === 'settings' && (
                 <SettingsPanel
