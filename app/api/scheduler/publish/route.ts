@@ -424,6 +424,7 @@ export async function POST(req: NextRequest) {
       }
 
       awaitingManualIds.add(post.id);
+      dailyCounts.set(dayKey, currentDayCount + 1);
       logs.push({
         id: `pub-${crypto.randomUUID().slice(0, 8)}`,
         postId: post.id,
