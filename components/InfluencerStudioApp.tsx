@@ -1083,6 +1083,8 @@ export default function InfluencerStudioApp() {
                   brandVoice={brandVoice}
                   initialIdea={schedulerIdeaSeed}
                   platformAuths={platformAuths}
+                  adminToken={serverAdminToken}
+                  onAdminTokenChange={setServerAdminToken}
                   projectConfig={projectConfig}
                   onJumpToWorkspace={() => setActiveTab('workspace')}
                   onJumpToAuth={() => setActiveTab('auth')}
