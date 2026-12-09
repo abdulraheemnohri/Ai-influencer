@@ -130,7 +130,7 @@ The first implementation now includes:
 - `POST /api/scheduler/manual` records `opened`, `confirm`, and `skip` actions. A post becomes Published only after explicit creator confirmation.
 - The Scheduler checks `POST /api/scheduler/notifications` on a 60-second interval while the screen is open. It updates the Publishing Center and can send desktop notifications after browser permission is granted.
 - `lib/scheduler-time.ts` interprets datetime-local values in the configured workspace timezone.
-- Queue, publish logs, and workspace project config are stored atomically in a local JSON file. Set `PULSECRAFT_DATA_FILE` to choose another path. OAuth and webhook credentials are intentionally excluded from this persistence file and remain process-memory-only.
+- Queue, publish logs, workspace project config, and validated platform publishing policy are stored atomically in a local JSON file. Set `PULSECRAFT_DATA_FILE` to choose another path. OAuth and webhook credentials are intentionally excluded from this persistence file and remain process-memory-only.
 - The Playwright-assisted browser launcher is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop account that owns the browser profile. The launcher opens a platform page in a persistent local profile; it does not fill or submit posts. The creator signs in and publishes manually.
 
 ### Actual implemented endpoints
@@ -144,3 +144,8 @@ The first implementation now includes:
 ### Operational limitations
 
 Notifications are checked only while the Scheduler screen is open; there is no always-on background worker in this phase. Browser assistance requires a graphical self-hosted machine and does not support headless/cloud environments. Persistent JSON storage is intended for a single local instance; do not run multiple replicas against the same file. OAuth and webhook connection sessions are not yet durable across restarts. Protect the data directory with OS-level access controls and include it in backups only if desired.
+
+
+## Server-owned platform policy hardening
+
+The publishing and due-reminder endpoints now read the queue and platform policy from the server store. Publish requests may select a post ID and mode, but cannot replace the queue or submit client-defined authorization records. Platform policy edits are validated and persisted through PUT /api/auth/platforms. The policy sanitizer rejects client-asserted connected states, strips webhook URLs and connector modes, and clamps daily/hourly caps. Queue mutations and publishing requests require same-origin requests. A Local Bridge label alone is not treated as proof that a post was published; a verified server-side publisher must return success.
