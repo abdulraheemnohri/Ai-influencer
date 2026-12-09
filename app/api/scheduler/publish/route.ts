@@ -370,7 +370,9 @@ export async function POST(req: NextRequest) {
             });
             continue;
           }
-        }t API Token OR OAuth 2.0 Token
+        }
+
+        // 3. OAuth-Free Direct API Token OR OAuth 2.0 Token
         const activeToken =
           (directConnector?.mode === 'direct_token'
             ? directConnector._accessToken
