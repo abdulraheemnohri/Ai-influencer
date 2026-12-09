@@ -9,8 +9,8 @@ import type { AiProviderId } from '@/lib/studio-types';
 
 export async function GET() {
   return NextResponse.json({
-    providers: getAiProvidersCatalog(),
-  });
+    providers: await getAiProvidersCatalog(),
+  }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
 }
 
 export async function POST(req: NextRequest) {
