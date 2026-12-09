@@ -8,11 +8,6 @@ import { sanitizeServerControlConfig } from '@/lib/server-control';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function isLocalHost(req: NextRequest) {
-  const host = req.nextUrl.hostname.toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-}
-
 function hasAdminToken(req: NextRequest) {
   const expected = process.env.PULSECRAFT_ADMIN_TOKEN;
   const supplied = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
@@ -25,11 +20,6 @@ function hasAdminToken(req: NextRequest) {
 function isSameOrigin(req: NextRequest) {
   const origin = req.headers.get('origin');
   return !!origin && new URL(origin).origin === req.nextUrl.origin;
-}
-
-function isLocalSameOrigin(req: NextRequest) {
-  const isLocal = isLocalHost(req);
-  return isLocal && isSameOrigin(req);
 }
 
 function snapshot() {
@@ -90,8 +80,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  if (!isLocalSameOrigin(req) && !(hasAdminToken(req) && isSameOrigin(req))) {
-    return NextResponse.json({ error: 'Server settings can only be changed from same-origin localhost.' }, { status: 403 });
+  if (!hasAdminToken(req) || !isSameOrigin(req)) {
+    return NextResponse.json({ error: 'A valid PULSECRAFT_ADMIN_TOKEN and same-origin request are required.' }, { status: 403 });
   }
   try {
     const current = getServerControlConfig();
