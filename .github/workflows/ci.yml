@@ -2,7 +2,7 @@ name: PulseCraft CI
 
 on:
   push:
-    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy, feature/background-scheduler-worker]
+    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy, feature/background-scheduler-worker, feature/final-production-completion]
   pull_request:
     branches: [main]
 
