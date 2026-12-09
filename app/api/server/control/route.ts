@@ -73,9 +73,8 @@ function snapshot() {
 }
 
 export async function GET(req: NextRequest) {
-  // GET is read-only; browsers commonly omit Origin on same-origin GET requests.
-  if (!isLocalHost(req) && !hasAdminToken(req)) {
-    return NextResponse.json({ error: 'Server Control Center is available only from same-origin localhost.' }, { status: 403 });
+  if (!hasAdminToken(req)) {
+    return NextResponse.json({ error: 'Set PULSECRAFT_ADMIN_TOKEN and enter it in Server Control Center.' }, { status: 403 });
   }
   return NextResponse.json(snapshot(), { headers: { 'Cache-Control': 'no-store' } });
 }
