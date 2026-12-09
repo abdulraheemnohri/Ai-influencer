@@ -2,7 +2,7 @@
 
 **Repository**: [github.com/abdulraheemnohri/Ai-influencer](https://github.com/abdulraheemnohri/Ai-influencer)
 
-**Current development target:** local-first Windows desktop application (Electron + Next.js local runtime). The existing Node.js package/self-hosted mode remains available while desktop packaging is developed; a signed production installer has not yet been released.
+**Current deployment target:** local-first, self-hosted Node.js + Next.js application. Run it on Windows, Linux, or macOS and open the local URL in your browser. No Electron wrapper or Docker image is required.
 
 A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`server.ts`)** creator operations studio built for influencers and social teams across 10 platforms: **Instagram, TikTok, YouTube, X, LinkedIn, Facebook, Threads, Pinterest, Snapchat, and Reddit**.
 
@@ -16,7 +16,7 @@ PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulrahee
 
 | Document | Contents |
 | :--- | :--- |
-| **[Windows Desktop](./docs/WINDOWS_DESKTOP.md)** | Local Windows desktop runtime, installer build, storage paths, privacy boundaries, and current limitations |
+
 | **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, npm package publishing, source archives, persistent storage, and package visibility |
 | **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
 | **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
@@ -42,16 +42,9 @@ PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulrahee
 
 ---
 
-## Windows Desktop Build (Development)
+## Windows Local Installation
 
-The Windows desktop shell runs the existing application locally and stores its runtime files under the current Windows user's PulseCraft application-data directory. Build it on Windows 10/11 x64 with Node.js 24.12+:
-
-```powershell
-npm install
-npm run desktop:build
-```
-
-The installer is generated in `release/desktop/`. This is a development packaging target; do not treat it as a signed production release until the Windows CI artifact, credential protection, SQLite persistence, local-model manager, and hybrid AI router are complete. See [Windows Desktop](./docs/WINDOWS_DESKTOP.md).
+On Windows 10/11, install Node.js 24.12+ and Git, then run the standard self-hosted setup below in PowerShell. Start PulseCraft with `npm run dev` and open `http://localhost:3000` in your browser. You can install the site as a browser app/PWA where supported; no Electron runtime or desktop wrapper is used.
 
 ## Quick Installation Methods (Choose One)
 
