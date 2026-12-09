@@ -109,6 +109,7 @@ export default function PlatformAuthPanel({
   adminToken,
   onAdminTokenChange,
 }: PlatformAuthPanelProps) {
+  const adminAuthHeaders = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
   const [callbackUrl, setCallbackUrl] = useState('/api/auth/platforms/callback');
   const [originCallbackUrl, setOriginCallbackUrl] = useState('');
   const [serverMeta, setServerMeta] = useState<ServerOAuthMeta[]>([]);
@@ -154,7 +155,7 @@ export default function PlatformAuthPanel({
   const loadServerReadiness = useCallback(async () => {
     try {
       const [authRes, healthRes] = await Promise.all([
-        fetch('/api/auth/platforms'),
+        fetch('/api/auth/platforms', { headers: adminAuthHeaders }),
         fetch('/api/health'),
       ]);
       if (authRes.ok) {
@@ -311,7 +312,7 @@ export default function PlatformAuthPanel({
     try {
       const res = await fetch('/api/auth/platforms/direct', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           platform: auth.platform,
           mode,
@@ -532,7 +533,7 @@ export default function PlatformAuthPanel({
     try {
       const res = await fetch(
         `/api/auth/platforms/verify?platform=${encodeURIComponent(platform)}`,
-        { method: 'DELETE' }
+        { method: 'DELETE', headers: adminAuthHeaders }
       );
       if (res.ok) {
         updateRecord(platform, {
