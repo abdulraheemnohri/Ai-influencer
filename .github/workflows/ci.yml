@@ -38,6 +38,7 @@ jobs:
           app/api/scheduler/publish/route.ts
           app/api/scheduler/queue/route.ts
           app/api/auth/platforms/route.ts
+          app/api/scheduler/publish/route.ts
           app/api/auth/platforms/direct/route.ts
           app/api/live/ticket/route.ts
           app/api/auth/platforms/url/route.ts
@@ -49,6 +50,7 @@ jobs:
           lib/scheduler-persistence.ts
           lib/scheduler-time.ts
           lib/platform-policy.ts
+          lib/platform-capabilities.ts
           lib/admin-auth.ts
           lib/server-control.ts
           lib/scheduler-worker.ts
@@ -61,6 +63,7 @@ jobs:
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
           components/VoiceAudioPanel.tsx
+          components/PlatformAuthPanel.tsx
           components/InfluencerStudioApp.tsx
           components/SettingsPanel.tsx
           components/ConfigurationDock.tsx
@@ -72,6 +75,7 @@ jobs:
           tests/live-tickets.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
+          tests/platform-capabilities.test.ts
           scripts/start.mjs
           scripts/smoke-server.mjs
       - name: Full repository lint (advisory)
