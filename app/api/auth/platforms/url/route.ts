@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import { PLATFORMS, type SocialPlatform } from '@/lib/studio-types';
 
 const OAUTH_ENDPOINTS: Record<
@@ -112,6 +113,7 @@ function resolveScopeString(
 }
 
 export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const platformParam = req.nextUrl.searchParams.get('platform') as
     | SocialPlatform
     | null;
