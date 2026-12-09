@@ -153,7 +153,7 @@ export default function ServerControlCenter() {
           <input type="password" autoComplete="off" value={adminToken} onChange={(event) => setAdminToken(event.target.value)} placeholder="Enter PULSECRAFT_ADMIN_TOKEN for remote control" className={field + ' min-w-0 flex-1'} />
           <button type="button" onClick={() => void load()} disabled={loading} className="min-h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Connect / Refresh</button>
         </div>
-        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Token stays in this component's memory only; it is not written to localStorage or returned by the server. Generate it on the host with `openssl rand -hex 32`.</p>
+        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Token stays in this component&apos;s memory only; it is not written to localStorage or returned by the server. Generate it on the host with `openssl rand -hex 32`.</p>
       </section>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
