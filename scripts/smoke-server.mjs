@@ -121,6 +121,34 @@ try {
     throw new Error(`Trusted WebSocket Origin without a single-use ticket should return HTTP 401, received ${missingTicketStatus}.`);
   }
 
+  const unauthenticatedTicket = await fetch(`${baseUrl}/api/live/ticket`, {
+    method: 'POST',
+    headers: { Origin: baseUrl },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (unauthenticatedTicket.status !== 403) {
+    throw new Error(`Live ticket endpoint should reject missing admin credentials with HTTP 403, received ${unauthenticatedTicket.status}.`);
+  }
+
+  const ticketResponse = await fetch(`${baseUrl}/api/live/ticket`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.PULSECRAFT_ADMIN_TOKEN}`,
+      Origin: baseUrl,
+    },
+    signal: AbortSignal.timeout(5000),
+  });
+  const ticketData = await ticketResponse.json();
+  if (
+    !ticketResponse.ok ||
+    typeof ticketData.ticket !== 'string' ||
+    ticketData.ticket.length !== 64 ||
+    ticketData.singleUse !== true ||
+    ticketData.expiresInSeconds !== 60
+  ) {
+    throw new Error('Admin-authorized live ticket endpoint returned an invalid or reusable ticket.');
+  }
+
   const control = await fetch(`${baseUrl}/api/server/control`, {
     headers: { Authorization: `Bearer ${env.PULSECRAFT_ADMIN_TOKEN}` },
     signal: AbortSignal.timeout(5000),
