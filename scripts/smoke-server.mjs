@@ -146,7 +146,7 @@ try {
     ticketData.singleUse !== true ||
     ticketData.expiresInSeconds !== 60
   ) {
-    throw new Error('Admin-authorized live ticket endpoint returned an invalid or reusable ticket.');
+    throw new Error(`Admin-authorized live ticket endpoint returned HTTP ${ticketResponse.status}: ${JSON.stringify(ticketData)}`);
   }
 
   const control = await fetch(`${baseUrl}/api/server/control`, {
