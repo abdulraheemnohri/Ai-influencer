@@ -72,7 +72,7 @@ try {
   if (!control.ok) {
     throw new Error(`Server Control endpoint returned HTTP ${control.status}.`);
   }
-  const snapshot = await control.json();
+  let snapshot = await control.json();
   if (snapshot.runtime !== 'nodejs' || snapshot.schedulerWorker?.running !== true) {
     throw new Error('Server Control snapshot is missing an active background scheduler worker.');
   }
