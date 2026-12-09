@@ -106,10 +106,22 @@ export const BACKEND_API_CATALOG = [
     description: 'Catalog & multi-provider testing (Gemini, Groq, OpenRouter, OpenAI, Anthropic, Mistral)',
   },
   {
+    method: 'GET',
+    path: '/api/auth/platforms',
+    category: 'Authorization',
+    description: 'Returns OAuth readiness, connection state, and the implemented publication capability per platform',
+  },
+  {
+    method: 'POST',
+    path: '/api/live/ticket',
+    category: 'Realtime Voice',
+    description: 'Issues a short-lived single-use ticket after same-origin admin-token authorization',
+  },
+  {
     method: 'WS',
     path: '/ws/live',
     category: 'Realtime Voice',
-    description: 'Bidi WebSocket proxy on server.ts for Gemini 4 Live Voice & Transcription',
+    description: 'Gemini Live voice/transcription proxy with strict Origin validation, 1 MiB payload ceiling, and concurrent session cap',
   },
 ];
 

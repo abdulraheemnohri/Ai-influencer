@@ -14,6 +14,7 @@ import type { SocialPlatform } from '@/lib/studio-types';
 
 interface VoiceAudioPanelProps {
   platform: SocialPlatform;
+  adminToken: string;
 }
 
 const PRESET_VOICES = ['Zephyr', 'Puck', 'Kore', 'Fenrir', 'Charon'] as const;
@@ -63,7 +64,7 @@ function fileToBase64(file: File): Promise<{ data: string; mimeType: string }> {
   });
 }
 
-export default function VoiceAudioPanel({ platform }: VoiceAudioPanelProps) {
+export default function VoiceAudioPanel({ platform, adminToken }: VoiceAudioPanelProps) {
   // Live Voice & Live Transcription WebSocket State
   const [liveMode, setLiveMode] = useState<'voice' | 'transcribe'>('voice');
   const [liveVoice, setLiveVoice] = useState<string>('Zephyr');
@@ -173,6 +174,19 @@ export default function VoiceAudioPanel({ platform }: VoiceAudioPanelProps) {
     setLiveTranscripts([]);
 
     try {
+      if (!adminToken.trim()) {
+        throw new Error('Enter PULSECRAFT_ADMIN_TOKEN in Server Control or Platform Connectors before starting a billable live session.');
+      }
+
+      const ticketResponse = await fetch('/api/live/ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      const ticketData = (await ticketResponse.json()) as { ticket?: string; error?: string };
+      if (!ticketResponse.ok || !ticketData.ticket) {
+        throw new Error(ticketData.error || 'Unable to authorize a live voice session.');
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
 
@@ -188,6 +202,7 @@ export default function VoiceAudioPanel({ platform }: VoiceAudioPanelProps) {
         voice: liveVoice,
         thinking: liveThinking,
         platform,
+        ticket: ticketData.ticket,
       });
       const ws = new WebSocket(`${proto}//${window.location.host}/ws/live?${qs}`);
       wsRef.current = ws;

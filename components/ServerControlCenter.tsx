@@ -14,6 +14,7 @@ interface ServerSnapshot {
   platform: string;
   serverTime: string;
   uptimeSeconds: number;
+  schedulerWorker: { enabled: boolean; running: boolean; intervalSeconds: number; startedAt: string | null; lastTickAt: string | null; lastSuccessAt: string | null; lastError: string | null; totalPromoted: number; lastPromotedCount: number };
   memory: { rss: number; heapUsed: number; heapTotal: number };
   storage: { configured: boolean; pathLabel: string; writable: boolean | null };
   browser: { envEnabled: boolean; requested: boolean; effective: boolean; status: string };
@@ -177,6 +178,22 @@ export default function ServerControlCenter({ adminToken, onAdminTokenChange }: 
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Server clock</p><p className="mt-1 truncate font-semibold text-xs">{snapshot?.serverTime ? new Date(snapshot.serverTime).toLocaleString() : '—'}</p></div>
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Storage</p><p className="mt-1 truncate font-semibold text-xs">{snapshot?.storage.pathLabel || '—'}</p><p className="text-[11px] text-slate-500">{snapshot?.storage.writable === true ? 'Writable' : snapshot?.storage.writable === false ? 'Not writable' : 'Not checked'}</p></div>
         </div>
+      </section>
+
+      <section className={panel}>
+        <div className="mb-4 flex items-center gap-2"><Workflow className="h-4 w-4 text-indigo-500" /><div><h4 className="text-sm font-bold text-slate-900 dark:text-white">Background scheduler worker</h4><p className="text-xs text-slate-500 dark:text-slate-400">Server-side due reminders; publication still requires creator confirmation.</p></div></div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Worker state</p><p className="mt-1 font-semibold">{snapshot?.schedulerWorker.running ? 'Running' : snapshot?.schedulerWorker.enabled ? 'Enabled · not running' : 'Disabled · opt-in required'}</p></div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Check interval</p><p className="mt-1 font-semibold tabular-nums">{snapshot?.schedulerWorker.intervalSeconds ?? '—'} sec</p></div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Promoted this tick</p><p className="mt-1 font-semibold tabular-nums">{snapshot?.schedulerWorker.lastPromotedCount ?? '—'}</p></div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Total promoted</p><p className="mt-1 font-semibold tabular-nums">{snapshot?.schedulerWorker.totalPromoted ?? '—'}</p></div>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+          <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950"><p className="text-slate-500">Last worker tick</p><strong className="mt-1 block">{snapshot?.schedulerWorker.lastTickAt ? new Date(snapshot.schedulerWorker.lastTickAt).toLocaleString() : 'Not run yet'}</strong></div>
+          <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-950"><p className="text-slate-500">Last successful tick</p><strong className="mt-1 block">{snapshot?.schedulerWorker.lastSuccessAt ? new Date(snapshot.schedulerWorker.lastSuccessAt).toLocaleString() : 'Not successful yet'}</strong></div>
+        </div>
+        {snapshot?.schedulerWorker.lastError ? <p role="alert" className="mt-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">Latest worker error: {snapshot.schedulerWorker.lastError}</p> : <p className="mt-3 text-xs text-slate-500">No worker errors reported by this process.</p>}
+        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Enable `PULSECRAFT_SCHEDULER_WORKER_ENABLED=true` on exactly one long-running server instance. Leave it false on other replicas. Metrics are process-local and reset after restart; multi-instance queue processing requires shared transactional storage and leader coordination.</p>
       </section>
 
       <section className={panel}>

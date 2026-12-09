@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
+import { validateWebhookUrl } from '@/lib/webhook-security';
 import {
   getDirectConnectorSession,
   listSanitizedDirectConnectors,
@@ -14,12 +15,12 @@ import {
 
 type DirectMode = Exclude<DirectConnectorMode, 'oauth'>;
 
-function isValidHttpUrl(raw: string): boolean {
+async function isValidWebhookTarget(raw: string): Promise<string | null> {
   try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
+    await validateWebhookUrl(raw);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Webhook URL is not allowed.';
   }
 }
 
@@ -66,11 +67,9 @@ export async function POST(req: NextRequest) {
 
       if (mode === 'webhook') {
         const url = (body.webhookUrl || '').trim();
-        if (!isValidHttpUrl(url)) {
-          return NextResponse.json(
-            { error: 'Enter a valid http:// or https:// webhook URL.' },
-            { status: 400 }
-          );
+        const validationError = await isValidWebhookTarget(url);
+        if (validationError) {
+          return NextResponse.json({ error: validationError }, { status: 400 });
         }
       }
 
@@ -113,14 +112,9 @@ export async function POST(req: NextRequest) {
 
     if (mode === 'webhook') {
       const webhookUrl = (body.webhookUrl || '').trim();
-      if (!isValidHttpUrl(webhookUrl)) {
-        return NextResponse.json(
-          {
-            error:
-              'Please enter a valid http:// or https:// Webhook URL (e.g. n8n, Make, Zapier, or custom endpoint).',
-          },
-          { status: 400 }
-        );
+      const validationError = await isValidWebhookTarget(webhookUrl);
+      if (validationError) {
+        return NextResponse.json({ error: validationError }, { status: 400 });
       }
     }
 

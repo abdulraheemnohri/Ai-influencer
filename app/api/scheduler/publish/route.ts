@@ -1,25 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
+import { PLATFORM_PUBLISH_CAPABILITIES } from '@/lib/platform-capabilities';
+import { DEFAULT_LINKEDIN_API_VERSION, resolveLinkedInApiVersion } from '@/lib/linkedin-version';
+import { workspaceDayKey } from '@/lib/scheduler-worker-policy';
+import { hasVerifiedWebhookPublication, postWebhookJson, validateWebhookUrl, WebhookValidationError } from '@/lib/webhook-security';
 import {
-  appendPublishLogs,
+  commitServerQueuePostPatchesAndLogs,
   getDirectConnectorSession,
-  getPublishLogs,
   getServerOAuthSession,
   getServerControlConfig,
   getServerPlatformAuths,
   getServerProjectConfig,
   getServerQueue,
-  setServerQueue,
 } from '@/lib/server-store';
+import { tryAcquirePublishLocks } from '@/lib/publish-lock';
 import {
   type PublishLogEntry,
   type ScheduledPost,
 } from '@/lib/studio-types';
 
+const LINKEDIN_API_VERSION = resolveLinkedInApiVersion(
+  process.env.LINKEDIN_API_VERSION,
+  DEFAULT_LINKEDIN_API_VERSION,
+);
+
 async function dispatchLiveOAuthPost(
   post: ScheduledPost,
   accessToken: string
-): Promise<{ ok: true; detail: string } | { ok: false; reason: string }> {
+): Promise<{ ok: true; detail: string; platformPostId: string } | { ok: false; reason: string; uncertain?: boolean; manualRequired?: boolean }> {
   const fullBody = `${post.content}${
     post.hashtags && post.hashtags.length > 0
       ? `
@@ -45,9 +53,21 @@ ${post.hashtags.join(' ')}`
         reason: `X API rejected post (${xRes.status}): ${errText.slice(0, 160)}`,
       };
     }
+    const xPayload = (await xRes.json().catch(() => null)) as
+      | { data?: { id?: string } }
+      | null;
+    const platformPostId = xPayload?.data?.id?.trim();
+    if (!platformPostId) {
+      return {
+        ok: false,
+        uncertain: true,
+        reason: 'X returned a successful response without a verifiable post ID. Check the account before confirming or skipping; automatic retry is held to prevent duplicates.',
+      };
+    }
     return {
       ok: true,
-      detail: 'Dispatched live to X v2 /tweets endpoint via OAuth 2.0.',
+      platformPostId,
+      detail: `Published to X v2 /tweets (post ID ${platformPostId}) via OAuth 2.0.`,
     };
   }
 
@@ -69,35 +89,48 @@ ${post.hashtags.join(' ')}`
         reason: 'LinkedIn OpenID sub missing from authorized profile.',
       };
     }
-    const liRes = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+    const liRes = await fetch('https://api.linkedin.com/rest/posts', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
         'X-Restli-Protocol-Version': '2.0.0',
+        'Linkedin-Version': LINKEDIN_API_VERSION,
       },
       body: JSON.stringify({
         author: `urn:li:person:${meData.sub}`,
-        lifecycleState: 'PUBLISHED',
-        specificContent: {
-          'com.linkedin.ugc.ShareContent': {
-            shareCommentary: { text: fullBody.slice(0, 3000) },
-            shareMediaCategory: 'NONE',
-          },
+        commentary: fullBody.slice(0, 3000),
+        visibility: 'PUBLIC',
+        distribution: {
+          feedDistribution: 'MAIN_FEED',
+          targetEntities: [],
+          thirdPartyDistributionChannels: [],
         },
-        visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
+        lifecycleState: 'PUBLISHED',
+        isReshareDisabledByAuthor: false,
       }),
     });
     if (!liRes.ok) {
       const errText = await liRes.text();
       return {
         ok: false,
-        reason: `LinkedIn ugcPosts rejected (${liRes.status}): ${errText.slice(0, 160)}`,
+        reason: `LinkedIn Posts API rejected (${liRes.status}): ${errText.slice(0, 160)}`,
+      };
+    }
+    const platformPostId =
+      liRes.headers.get('x-restli-id') ||
+      (await liRes.json().catch(() => null) as { id?: string } | null)?.id;
+    if (!platformPostId?.trim()) {
+      return {
+        ok: false,
+        uncertain: true,
+        reason: 'LinkedIn returned a successful response without a verifiable post URN. Check the account before confirming or skipping; automatic retry is held to prevent duplicates.',
       };
     }
     return {
       ok: true,
-      detail: 'Dispatched live to LinkedIn UGC Posts API via OAuth 2.0.',
+      platformPostId: platformPostId.trim(),
+      detail: `Published to LinkedIn Posts API (post ${platformPostId.trim()}) via OAuth 2.0.`,
     };
   }
 
@@ -138,19 +171,34 @@ ${post.hashtags.join(' ')}`
         reason: `Threads publish failed (${publishRes.status}): ${errText.slice(0, 150)}`,
       };
     }
+    const published = (await publishRes.json().catch(() => null)) as
+      | { id?: string }
+      | null;
+    const platformPostId = published?.id?.trim();
+    if (!platformPostId) {
+      return {
+        ok: false,
+        uncertain: true,
+        reason: 'Threads returned a successful publish response without a verifiable post ID. Check the account before confirming or skipping; automatic retry is held to prevent duplicates.',
+      };
+    }
     return {
       ok: true,
-      detail: 'Dispatched live to Threads API via OAuth 2.0.',
+      platformPostId,
+      detail: `Published to Threads (post ID ${platformPostId}) via OAuth 2.0.`,
     };
   }
 
+  const capability = PLATFORM_PUBLISH_CAPABILITIES[post.platform];
   return {
     ok: false,
-    reason: `${post.platform} requires hosted media assets (video/image URL) for automated API upload; upload media in Visual Studio or mark Published after native posting.`,
+    manualRequired: true,
+    reason: capability.detail,
   };
 }
 
 export async function POST(req: NextRequest) {
+  let releasePublishLocks: (() => void) | undefined;
   if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const origin = req.headers.get('origin');
   if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
@@ -170,9 +218,40 @@ export async function POST(req: NextRequest) {
     const queue = getServerQueue();
     const auths = getServerPlatformAuths();
 
+    const requestedPost = body.postId
+      ? queue.find((post) => post.id === body.postId)
+      : undefined;
+    if (body.postId && !requestedPost) {
+      return NextResponse.json({ error: 'Scheduled post was not found.' }, { status: 404 });
+    }
+    if (
+      requestedPost &&
+      (
+        requestedPost.status === 'Published' ||
+        requestedPost.manualPublishState === 'confirmed' ||
+        requestedPost.manualPublishState === 'skipped'
+      )
+    ) {
+      return NextResponse.json({ error: 'This post is already in a terminal publishing state.' }, { status: 409 });
+    }
+    if (
+      requestedPost &&
+      (requestedPost.manualPublishState === 'awaiting_creator' || requestedPost.manualPublishState === 'opened')
+    ) {
+      return NextResponse.json({
+        error: 'This post is waiting for creator confirmation. Verify the destination and confirm or skip it before attempting another dispatch.',
+      }, { status: 409 });
+    }
+
     const targetPosts = body.postId
-      ? queue.filter((p) => p.id === body.postId)
-      : queue.filter((p) => p.status !== 'Published' && p.manualPublishState !== 'skipped');
+      ? queue.filter((post) => post.id === body.postId)
+      : queue.filter((post) =>
+          post.status !== 'Published' &&
+          post.manualPublishState !== 'skipped' &&
+          post.manualPublishState !== 'confirmed' &&
+          post.manualPublishState !== 'awaiting_creator' &&
+          post.manualPublishState !== 'opened'
+        );
 
     if (targetPosts.length === 0) {
       return NextResponse.json(
@@ -181,14 +260,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const lease = tryAcquirePublishLocks(targetPosts.map((post) => post.id));
+    if (!lease) {
+      return NextResponse.json({
+        error: 'One or more selected posts are already being dispatched. Wait for the current result before retrying.',
+      }, { status: 409 });
+    }
+    releasePublishLocks = lease.release;
+
+    const timezone = projectConfig.timezone || 'UTC';
     const dailyCounts = new Map<string, number>();
     for (const existing of queue) {
-      if (existing.status === 'Published' || existing.manualPublishState === 'awaiting_creator' || existing.manualPublishState === 'opened') {
-        const key = `${existing.platform}:${existing.scheduledAt.slice(0, 10)}`;
+      if (existing.status === 'Published' || existing.manualPublishState === 'awaiting_creator' || existing.manualPublishState === 'opened' || existing.manualPublishState === 'confirmed') {
+        const day = workspaceDayKey(existing.scheduledAt, timezone);
+        if (!day) continue;
+        const key = existing.platform + ':' + day;
         dailyCounts.set(key, (dailyCounts.get(key) || 0) + 1);
       }
     }
-
     const logs: PublishLogEntry[] = [];
     const publishedIds = new Set<string>();
     const awaitingManualIds = new Set<string>();
@@ -205,7 +294,21 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const dayKey = `${post.platform}:${post.scheduledAt.slice(0, 10)}`;
+      const workspaceDay = workspaceDayKey(post.scheduledAt, timezone);
+      if (!workspaceDay) {
+        logs.push({
+          id: 'pub-' + crypto.randomUUID().slice(0, 8),
+          postId: post.id,
+          platform: post.platform,
+          title: post.title,
+          mode,
+          outcome: 'Blocked',
+          detail: 'Invalid scheduled time or workspace timezone (' + timezone + '); correct the schedule before dispatch.',
+          timestamp: nowIso,
+        });
+        continue;
+      }
+      const dayKey = post.platform + ':' + workspaceDay;
       const currentDayCount = dailyCounts.get(dayKey) || 0;
       const cap = auth.dailyPostCap ?? 4;
 
@@ -235,7 +338,7 @@ export async function POST(req: NextRequest) {
           title: post.title,
           mode,
           outcome: 'Held for Approval',
-          detail: `Daily rate cap reached (${currentDayCount}/${cap} posts for ${post.scheduledAt.slice(0, 10)}).`,
+          detail: 'Daily rate cap reached (' + currentDayCount + '/' + cap + ' posts for workspace day ' + workspaceDay + ').',
           timestamp: nowIso,
         });
         continue;
@@ -272,66 +375,97 @@ export async function POST(req: NextRequest) {
 
         if (targetWebhookUrl) {
           try {
-            const hookRes = await fetch(targetWebhookUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                source: 'PulseCraft',
-                mode: 'webhook_direct',
-                platform: post.platform,
-                accountHandle:
-                  directConnector?.accountHandle || auth.accountHandle,
-                post: {
-                  id: post.id,
-                  title: post.title,
-                  content: post.content,
-                  hashtags: post.hashtags,
-                  threadParts: post.threadParts,
-                  mediaSpec: post.mediaSpec,
-                  scheduledAt: post.scheduledAt,
-                },
-                dispatchedAt: nowIso,
-              }),
+            // Validate DNS at dispatch time and pin the request to that resolved address.
+            await validateWebhookUrl(targetWebhookUrl);
+            const hookRes = await postWebhookJson(targetWebhookUrl, {
+              source: 'PulseCraft',
+              mode: 'webhook_direct',
+              platform: post.platform,
+              accountHandle: directConnector?.accountHandle || auth.accountHandle,
+              post: {
+                id: post.id,
+                title: post.title,
+                content: post.content,
+                hashtags: post.hashtags,
+                threadParts: post.threadParts,
+                mediaSpec: post.mediaSpec,
+                scheduledAt: post.scheduledAt,
+              },
+              dispatchedAt: nowIso,
             });
-            if (!hookRes.ok) {
-              const errText = await hookRes.text();
+
+            if (!hookRes.ok && hookRes.status < 500) {
               logs.push({
-                id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+                id: 'pub-' + crypto.randomUUID().slice(0, 8),
                 postId: post.id,
                 platform: post.platform,
                 title: post.title,
                 mode,
                 outcome: 'Failed',
-                detail: `Webhook bridge returned ${hookRes.status}: ${errText.slice(0, 140)}`,
+                detail: 'Webhook endpoint rejected the request with HTTP ' + hookRes.status + '. The request was not accepted for publication; correct the receiver/configuration and retry.',
                 timestamp: nowIso,
               });
               continue;
             }
-            publishedIds.add(post.id);
+
+            if (hasVerifiedWebhookPublication(hookRes)) {
+              const receipt = JSON.parse(hookRes.body) as { platformPostId: string };
+              publishedIds.add(post.id);
+              dailyCounts.set(dayKey, currentDayCount + 1);
+              logs.push({
+                id: 'pub-' + crypto.randomUUID().slice(0, 8),
+                postId: post.id,
+                platform: post.platform,
+                title: post.title,
+                mode,
+                outcome: 'Published',
+                detail: 'Webhook adapter confirmed publication for platform post ' + receipt.platformPostId.trim() + ' (HTTP ' + hookRes.status + ').',
+                timestamp: nowIso,
+              });
+              continue;
+            }
+
+            // 2xx without a receipt, and any 5xx response, may indicate the
+            // receiver performed the action but failed to confirm it. Do not retry.
+            awaitingManualIds.add(post.id);
             dailyCounts.set(dayKey, currentDayCount + 1);
             logs.push({
-              id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+              id: 'pub-' + crypto.randomUUID().slice(0, 8),
               postId: post.id,
               platform: post.platform,
               title: post.title,
               mode,
-              outcome: 'Published',
-              detail: `Dispatched OAuth-free to ${post.platform} via Webhook Bridge (${new URL(targetWebhookUrl).hostname}).`,
+              outcome: 'Held for Approval',
+              detail: 'Webhook returned HTTP ' + hookRes.status + ' without a verified publication receipt. Check the destination platform, then confirm or skip this draft in Publishing Center. Automatic retry is held to prevent duplicates.',
               timestamp: nowIso,
             });
             continue;
           } catch (err) {
+            if (err instanceof WebhookValidationError) {
+              logs.push({
+                id: 'pub-' + crypto.randomUUID().slice(0, 8),
+                postId: post.id,
+                platform: post.platform,
+                title: post.title,
+                mode,
+                outcome: 'Blocked',
+                detail: 'Webhook destination was blocked by server network policy: ' + err.message,
+                timestamp: nowIso,
+              });
+              continue;
+            }
+
+            // Timeouts/network errors may occur after the receiver accepted the request; do not blindly retry.
+            awaitingManualIds.add(post.id);
+            dailyCounts.set(dayKey, currentDayCount + 1);
             logs.push({
-              id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+              id: 'pub-' + crypto.randomUUID().slice(0, 8),
               postId: post.id,
               platform: post.platform,
               title: post.title,
               mode,
-              outcome: 'Failed',
-              detail:
-                err instanceof Error
-                  ? `Webhook error: ${err.message}`
-                  : 'Webhook network dispatch error.',
+              outcome: 'Held for Approval',
+              detail: err instanceof Error ? 'Webhook outcome is uncertain (' + err.message + '). Verify the destination platform before confirming or skipping; automatic retry is held to prevent duplicates.' : 'Webhook outcome is uncertain. Verify the destination platform before confirming or skipping; automatic retry is held to prevent duplicates.',
               timestamp: nowIso,
             });
             continue;
@@ -361,13 +495,17 @@ export async function POST(req: NextRequest) {
         try {
           const result = await dispatchLiveOAuthPost(post, activeToken);
           if (!result.ok) {
+            if (result.uncertain || result.manualRequired) {
+              awaitingManualIds.add(post.id);
+              dailyCounts.set(dayKey, currentDayCount + 1);
+            }
             logs.push({
               id: `pub-${crypto.randomUUID().slice(0, 8)}`,
               postId: post.id,
               platform: post.platform,
               title: post.title,
               mode,
-              outcome: 'Failed',
+              outcome: result.uncertain || result.manualRequired ? 'Held for Approval' : 'Failed',
               detail: result.reason,
               timestamp: nowIso,
             });
@@ -390,17 +528,20 @@ export async function POST(req: NextRequest) {
           });
           continue;
         } catch (err) {
+          // A network failure can occur after a platform accepted the request.
+          // Require creator verification instead of enabling a duplicate retry.
+          awaitingManualIds.add(post.id);
+          dailyCounts.set(dayKey, currentDayCount + 1);
           logs.push({
             id: `pub-${crypto.randomUUID().slice(0, 8)}`,
             postId: post.id,
             platform: post.platform,
             title: post.title,
             mode,
-            outcome: 'Failed',
-            detail:
-              err instanceof Error
-                ? err.message
-                : `${post.platform} network dispatch error.`,
+            outcome: 'Held for Approval',
+            detail: err instanceof Error
+              ? `The ${post.platform} API outcome is uncertain (${err.message}). Check the platform before confirming or skipping; automatic retry is held to prevent duplicate publication.`
+              : `The ${post.platform} API outcome is uncertain. Check the platform before confirming or skipping; automatic retry is held to prevent duplicate publication.`,
             timestamp: nowIso,
           });
           continue;
@@ -421,24 +562,25 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const updatedQueue = queue.map((p) => {
-      if (publishedIds.has(p.id)) return { ...p, status: 'Published' as const };
-      if (awaitingManualIds.has(p.id)) {
-        return {
-          ...p,
+    const patches: Array<{ id: string; patch: Partial<ScheduledPost> }> = [
+      ...[...publishedIds].map((id) => ({
+        id,
+        patch: { status: 'Published' as const },
+      })),
+      ...[...awaitingManualIds].map((id) => ({
+        id,
+        patch: {
           manualPublishState: 'awaiting_creator' as const,
           manualPublishNotifiedAt: nowIso,
-        };
-      }
-      return p;
-    });
-    setServerQueue(updatedQueue);
-    appendPublishLogs(logs);
+        },
+      })),
+    ];
+    const committed = commitServerQueuePostPatchesAndLogs(patches, logs);
 
     return NextResponse.json({
-      posts: updatedQueue,
+      posts: committed.queue,
       runLogs: logs,
-      logs: getPublishLogs(),
+      logs: committed.logs,
       publishedCount: publishedIds.size,
       manualReadyCount: awaitingManualIds.size,
     });
@@ -449,5 +591,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 400 }
     );
+  } finally {
+    releasePublishLocks?.();
   }
 }

@@ -16,12 +16,13 @@ PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulrahee
 
 | Document | Contents |
 | :--- | :--- |
-| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, GHCR publishing, image installation, persistent storage, and package visibility |
-| **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, Docker, Compose, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
+| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, npm package publishing, source archives, persistent storage, and package visibility |
+| **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
 | **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
 | **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
 | **[OAuth 2.0 & Secrets Guide](./docs/OAUTH_AND_SECRETS.md)** | Complete checklist of all 27 server environment variables, Callback URIs, PKCE flow, Google Workspace client OAuth, and `Settings -> Secrets` setup |
 | **[Manual Publish & Browser Assistance](./docs/MANUAL_PUBLISH_AND_BROWSER_AUTOMATION.md)** | Creator-confirmed publishing, due reminders, local persistence, optional Playwright-assisted browser, and security boundaries |
+| **[Platform Publishing Capabilities](./docs/PLATFORM_CAPABILITIES.md)** | Exact automated adapter coverage versus creator-assisted/media-upload platforms |
 
 ---
 
@@ -76,12 +77,6 @@ yarn install
 yarn dev
 ```
 
-### 5. Docker / Docker Compose
-```bash
-cp .env.example .env.local
-docker compose up -d --build
-```
-
 For full OS-specific instructions (**Windows 10/11 & WSL2**, **macOS**, **Ubuntu/Debian/Fedora/Arch**, **Android Termux**, **PM2**, **`systemd`**, **Nginx/Caddy**, and **Cloud Hosting**), read **[docs/INSTALLATION_AND_HOSTING.md](./docs/INSTALLATION_AND_HOSTING.md)**.
 
 ---
@@ -91,10 +86,10 @@ For full OS-specific instructions (**Windows 10/11 & WSL2**, **macOS**, **Ubuntu
 ```bash
 npm run build   # or: bun run build / pnpm build / yarn build
 npm run lint    # or: bun run lint / pnpm lint / yarn lint
-NODE_ENV=production npx tsx server.ts
+npm run start
 ```
 
-> **Important:** Always run `server.ts` (`npm run dev` or `NODE_ENV=production npx tsx server.ts`) rather than `next start` alone so the custom WebSocket upgrade handler at `/ws/live` stays active.
+> **Important:** Always run `server.ts` (`npm run dev` or `npm run start`) rather than `next start` alone so the custom WebSocket upgrade handler at `/ws/live` stays active.
 
 ---
 
@@ -111,8 +106,26 @@ See **[docs/OAUTH_AND_SECRETS.md](./docs/OAUTH_AND_SECRETS.md)** for portal link
 
 ## Manual Publishing & Local Data
 
-Scheduled posts, publish logs, and workspace project settings are persisted locally in `data/scheduler-state.json` by default. Set `PULSECRAFT_DATA_FILE` to change the location. OAuth and webhook credentials are deliberately excluded. Desktop notifications require browser permission and are checked while the Scheduler screen is open.
+Scheduled posts, publish logs, and workspace project settings are persisted locally in `data/scheduler-state.json` by default. Set `PULSECRAFT_DATA_FILE` to change the location. OAuth and webhook credentials are deliberately excluded. The self-hosted `server.ts` runtime can run a background due-reminder worker every 30 seconds when `PULSECRAFT_SCHEDULER_WORKER_ENABLED=true` is set on exactly one server instance. Add that line to `.env.local` on the chosen host; `.env.example` keeps the default `false`. It moves eligible Ready posts into creator approval. Queue changes and audit log rows are persisted together. Worker state and error telemetry are visible in Server Control Center. The Scheduler UI still polls for updates and desktop notifications require browser permission. The worker is process-local and explicitly opt-in for a single self-hosted server instance; leave the flag false on replicas. Clustered hosting needs shared storage and leader coordination.
+
+Publish operations also reject concurrent duplicate dispatches per post (HTTP 409 while a dispatch is active). Uncertain API/webhook outcomes are held for creator verification and excluded from retry until resolved. Custom webhooks are SSRF-protected by default: public HTTPS/443 destinations only, public-IP DNS validation and address pinning, no redirects, and an explicit publication receipt is required before a post can be marked Published. Private/LAN webhooks require the deliberate `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` opt-in.
+
+The live voice WebSocket validates browser origins against `APP_URL` and the explicit `PULSECRAFT_WS_ALLOWED_ORIGINS` list only; request `Host` headers are never trusted. It caps payloads at 1 MiB and limits concurrent sessions. Missing Origin is denied unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is explicitly enabled.
 
 Optional local browser assistance is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop machine. The creator signs in and completes the final post submission.
 
-Run `npm test` for scheduler timezone tests. GitHub Actions runs tests, lint, and the production build on pushes and pull requests.
+Run `npm test` for scheduler time, worker policy, WebSocket origin, platform policy, and server-control tests. `npm run smoke` starts the production custom server and verifies its health and authenticated control endpoints. GitHub Actions runs tests, TypeScript, lint, production build, and the server smoke test on pull requests.
+
+
+### Live voice session authentication
+
+Live voice and transcription sessions require a server admin token. The Voice & Audio panel requests a short-lived, single-use ticket from `POST /api/live/ticket`; the server consumes it during the WebSocket handshake. Tickets expire after 60 seconds and cannot be replayed. Configure the same `PULSECRAFT_ADMIN_TOKEN` used by Server Control Center, enter it in Server Control or Platform Connectors, then start a live session. Origin validation, connection limits, and payload limits still apply.
+
+
+Webhook result handling is intentionally conservative: HTTP 3xx/4xx responses are recorded as rejected/failed and remain retryable without consuming daily quota. HTTP 5xx responses and 2xx responses without the explicit publication receipt remain in creator verification and are excluded from automatic retry because the receiver may have completed the external side effect. Requests have a 10-second absolute wall-clock deadline and a 64 KiB response limit; exceeding either aborts the request/socket.
+
+
+**Publishing capability transparency:** Platform cards show whether a verified automated text adapter exists. X, LinkedIn, and Threads have direct text adapters; the other seven platforms use creator-assisted publishing until their platform-specific media or submission adapters are implemented. A live-dispatch request for an unsupported platform is routed into the manual Publishing Center, not reported as Published.
+
+
+The LinkedIn publishing adapter uses the versioned Posts API and reads `LINKEDIN_API_VERSION` (default `202611`) from the server environment so the API version can be updated without changing application code.

@@ -2,7 +2,7 @@ name: PulseCraft CI
 
 on:
   push:
-    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy]
+    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy, feature/background-scheduler-worker]
   pull_request:
     branches: [main]
 
@@ -38,7 +38,10 @@ jobs:
           app/api/scheduler/publish/route.ts
           app/api/scheduler/queue/route.ts
           app/api/auth/platforms/route.ts
+          app/api/health/route.ts
+          app/api/scheduler/publish/route.ts
           app/api/auth/platforms/direct/route.ts
+          app/api/live/ticket/route.ts
           app/api/auth/platforms/url/route.ts
           app/api/auth/platforms/verify/route.ts
           app/api/settings/route.ts
@@ -48,15 +51,36 @@ jobs:
           lib/scheduler-persistence.ts
           lib/scheduler-time.ts
           lib/platform-policy.ts
+          lib/platform-capabilities.ts
+          lib/linkedin-version.ts
           lib/admin-auth.ts
           lib/server-control.ts
+          lib/scheduler-worker.ts
+          lib/scheduler-worker-policy.ts
+          lib/ws-security.ts
+          lib/webhook-security.ts
+          lib/publish-lock.ts
+          lib/live-tickets.ts
+          server.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
+          components/VoiceAudioPanel.tsx
+          components/PlatformAuthPanel.tsx
+          components/InfluencerStudioApp.tsx
           components/SettingsPanel.tsx
           components/ConfigurationDock.tsx
           tests/server-control.test.ts
+          tests/scheduler-worker.test.ts
+          tests/ws-security.test.ts
+          tests/webhook-security.test.ts
+          tests/publish-lock.test.ts
+          tests/live-tickets.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
+          tests/platform-capabilities.test.ts
+          tests/linkedin-version.test.ts
+          scripts/start.mjs
+          scripts/smoke-server.mjs
       - name: Full repository lint (advisory)
         run: npm run lint
         continue-on-error: true
@@ -66,5 +90,7 @@ jobs:
           GEMINI_API_KEY: ci-placeholder
           APP_URL: http://localhost:3000
 
-      - name: Container image build smoke test
-        run: docker build --platform linux/amd64 --build-arg APP_URL=http://localhost:3000 -t pulsecraft:ci .
+      - name: Production server smoke test
+        run: npm run smoke
+        env:
+          GEMINI_API_KEY: ci-placeholder

@@ -149,3 +149,32 @@ Notifications are checked only while the Scheduler screen is open; there is no a
 ## Server-owned platform policy hardening
 
 The publishing and due-reminder endpoints now read the queue and platform policy from the server store. Effective platform connection status is derived from server-held OAuth sessions and direct connector sessions rather than accepted from browser settings. Publish requests may select a post ID and mode, but cannot replace the queue or submit client-defined authorization records. Platform policy edits are validated and persisted through PUT /api/auth/platforms. The policy sanitizer rejects client-asserted connected states, strips webhook URLs and connector modes, and clamps daily/hourly caps. Queue mutations and publishing requests require same-origin requests. A Local Bridge label alone is not treated as proof that a post was published; a verified server-side publisher must return success.
+
+
+## Background due-reminder worker
+
+The custom self-hosted Node.js runtime (`server.ts`) supports a server-side reminder worker when `PULSECRAFT_SCHEDULER_WORKER_ENABLED=true` is explicitly configured on exactly one instance. Once enabled it checks every 30 seconds and:
+
+- processes only posts already marked `Ready`;
+- respects scheduler and due-reminder switches, platform revocation/read-only policy, and configured daily caps;
+- marks eligible posts `awaiting_creator`, persists the queue, and writes an audit entry;
+- never submits a post to a social platform or marks it Published automatically.
+
+The worker is process-local and requires the long-running `server.ts` process. Leave the flag false on additional replicas. It is not a durable distributed job queue and does not run in serverless deployments or while the host is stopped. The Scheduler UI continues to poll for state changes and display desktop notifications when open and permission is granted. For multi-instance hosting, use a shared database plus a durable queue and a leader-lock implementation before enabling the worker on more than one replica.
+
+
+### Custom webhook destination security and receipt contract
+
+Public webhook URLs must use HTTPS on port 443 and resolve only to public IP addresses. PulseCraft rejects localhost, private, loopback, link-local, carrier-NAT, multicast, reserved, and documentation addresses. DNS is revalidated at dispatch and the HTTP request is pinned to the resolved address; redirects are not followed. Requests time out after 10 seconds and are limited to 1 MiB.
+
+A generic HTTP 2xx means only that the webhook accepted a request. To mark a post as Published, the receiver must return an `application/json` response with `{"published":true,"platformPostId":"..."}`. If this receipt is absent or the network result is uncertain, PulseCraft moves the post to creator confirmation and will not blindly retry it. This prevents an accepted-but-unconfirmed webhook from being reported as published or duplicated.
+
+For a trusted local/LAN receiver such as a self-hosted n8n instance, explicitly set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` in the server environment. This permits private addresses, HTTP, and non-standard ports; only enable it when the webhook destination is under your control.
+
+
+### Duplicate-dispatch protection
+
+The self-hosted server takes a per-post in-flight lock before dispatching a batch. A second request for the same post receives HTTP 409 while the first request is in progress. Manual confirm/skip actions share the same lock. After a webhook or official API network timeout, or another uncertain response, the post is moved to creator confirmation and excluded from further automatic/live dispatch until the creator resolves it. Queue state patches are merged into the latest server queue before the state file and audit entries are persisted, so an async platform request does not overwrite unrelated queue edits. The lock is process-local, matching the single-instance JSON-store deployment model.
+
+
+Webhook result handling is intentionally conservative: HTTP 3xx/4xx responses are recorded as rejected/failed and remain retryable without consuming daily quota. HTTP 5xx responses and 2xx responses without the explicit publication receipt remain in creator verification and are excluded from automatic retry because the receiver may have completed the external side effect. Requests have a 10-second absolute wall-clock deadline and a 64 KiB response limit; exceeding either aborts the request/socket.

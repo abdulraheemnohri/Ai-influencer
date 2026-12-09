@@ -8,9 +8,9 @@ import {
   type PublishLogEntry,
   type ScheduledPost,
   type SocialPlatform,
-} from '@/lib/studio-types';
-import { readPersistedSchedulerState, writePersistedSchedulerState } from '@/lib/scheduler-persistence';
-import { DEFAULT_SERVER_CONTROL_CONFIG, type ServerControlConfig } from '@/lib/server-control';
+} from './studio-types';
+import { readPersistedSchedulerState, writePersistedSchedulerState } from './scheduler-persistence';
+import { DEFAULT_SERVER_CONTROL_CONFIG, type ServerControlConfig } from './server-control';
 
 export interface ServerOAuthSession {
   platform: SocialPlatform;
@@ -188,6 +188,101 @@ export function resetServerProjectConfig(): ProjectControlConfig {
 
 export function getServerQueue(): ScheduledPost[] {
   return [...getStore().queue];
+}
+
+/**
+ * Commit a queue snapshot and its audit rows as one durable state transition.
+ * In-memory state changes only after the atomic file replacement succeeds.
+ */
+export function commitServerQueueAndLogs(
+  nextQueue: ScheduledPost[],
+  entries: PublishLogEntry[],
+): { queue: ScheduledPost[]; logs: PublishLogEntry[] } {
+  const store = getStore();
+  const boundedQueue = [...nextQueue].slice(0, store.serverControl.maxQueueItems);
+  const nextLogs = [...entries, ...store.publishLogs].slice(
+    0,
+    store.serverControl.publishLogRetention,
+  );
+
+  writePersistedSchedulerState({
+    queue: boundedQueue,
+    publishLogs: nextLogs,
+    projectConfig: store.projectConfig,
+    platformAuths: store.platformAuths,
+    serverControl: store.serverControl,
+  });
+
+  store.queue = boundedQueue;
+  store.publishLogs = nextLogs;
+  return { queue: [...store.queue], logs: [...store.publishLogs] };
+}
+
+/**
+ * Apply only the requested post-state changes to the latest in-memory queue.
+ * This avoids writing an old queue snapshot after an async platform request
+ * has yielded to other requests that changed unrelated queue items.
+ */
+export function commitServerQueuePostPatchesAndLogs(
+  patches: Array<{ id: string; patch: Partial<ScheduledPost> }>,
+  entries: PublishLogEntry[],
+): { queue: ScheduledPost[]; logs: PublishLogEntry[] } {
+  const store = getStore();
+  const patchById = new Map(patches.map(({ id, patch }) => [id, patch]));
+  const nextQueue = store.queue.map((post) => {
+    const patch = patchById.get(post.id);
+    return patch ? { ...post, ...patch, id: post.id } : post;
+  });
+  return commitServerQueueAndLogs(nextQueue, entries);
+}
+
+/**
+ * Atomically promote due posts and append their audit rows in the same
+ * persistence write. Re-checks eligibility against the current server queue
+ * so stale worker snapshots cannot duplicate a promotion.
+ */
+export function promoteDueQueuePostsToCreatorApproval(
+  postIds: string[],
+  notifiedAt: string
+): number {
+  const store = getStore();
+  const requested = new Set(postIds);
+  if (requested.size === 0) return 0;
+
+  const eligible = store.queue.filter((post) =>
+    requested.has(post.id) &&
+    post.status === 'Ready' &&
+    post.manualPublishState !== 'awaiting_creator' &&
+    post.manualPublishState !== 'opened' &&
+    post.manualPublishState !== 'confirmed' &&
+    post.manualPublishState !== 'skipped'
+  );
+  if (eligible.length === 0) return 0;
+
+  const eligibleIds = new Set(eligible.map((post) => post.id));
+  const nextQueue = store.queue.map((post) =>
+    eligibleIds.has(post.id)
+      ? {
+          ...post,
+          manualPublishState: 'awaiting_creator' as const,
+          manualPublishNotifiedAt: notifiedAt,
+        }
+      : post
+  );
+
+  const logs: PublishLogEntry[] = eligible.map((post) => ({
+    id: `rem-${crypto.randomUUID().slice(0, 8)}`,
+    postId: post.id,
+    platform: post.platform,
+    title: post.title,
+    mode: 'manual',
+    outcome: 'Held for Approval',
+    detail: 'Background scheduler marked this Ready post for creator-confirmed publishing. No platform submission was performed.',
+    timestamp: notifiedAt,
+  }));
+  // Queue promotion and its audit rows are one durable transaction.
+  commitServerQueueAndLogs(nextQueue, logs);
+  return eligible.length;
 }
 
 export function setServerQueue(next: ScheduledPost[]): ScheduledPost[] {
