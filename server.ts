@@ -230,6 +230,18 @@ app.prepare().then(() => {
         });
       }
 
+      // The browser can disconnect while the upstream Gemini session is
+      // still being established. Close the upstream session after connect
+      // resolves rather than leaking a billable live connection.
+      if (isClosed) {
+        try {
+          session?.close?.();
+        } catch {
+          // ignore upstream cleanup errors
+        }
+        return;
+      }
+
       sendSafe({ connected: true, mode, voice: requestedVoice });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
