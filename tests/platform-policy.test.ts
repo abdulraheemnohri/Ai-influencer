@@ -8,13 +8,13 @@ test('rejects non-array policy payloads', () => {
 });
 
 test('does not allow a browser payload to forge a connected state or connector secret', () => {
-  const [x] = sanitizePlatformAuths([{
+  const x = sanitizePlatformAuths([{
     platform: 'X',
     status: 'Connected (OAuth)',
     connectorMode: 'webhook',
     webhookUrl: 'https://attacker.invalid/collect?token=secret',
     approvalMode: 'Auto-Queue',
-  }], DEFAULT_PLATFORM_AUTHS)!;
+  }], DEFAULT_PLATFORM_AUTHS)!.find((item) => item.platform === 'X')!;
 
   assert.equal(x.status, 'Delegated Workspace');
   assert.equal(x.connectorMode, undefined);
@@ -23,13 +23,13 @@ test('does not allow a browser payload to forge a connected state or connector s
 });
 
 test('allows an explicit revocation and clamps numeric caps', () => {
-  const [x] = sanitizePlatformAuths([{
+  const x = sanitizePlatformAuths([{
     platform: 'X',
     status: 'Revoked',
     dailyPostCap: 999999,
     hourlyReplyCap: -4,
     allowWorkflowPublish: false,
-  }], DEFAULT_PLATFORM_AUTHS)!;
+  }], DEFAULT_PLATFORM_AUTHS)!.find((item) => item.platform === 'X')!;
 
   assert.equal(x.status, 'Revoked');
   assert.equal(x.dailyPostCap, 1000);
