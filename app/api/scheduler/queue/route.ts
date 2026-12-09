@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
         .map(sanitizePost)
         .filter((p): p is ScheduledPost => p !== null);
       const currentById = new Map(getServerQueue().map((post) => [post.id, post]));
-      const merged = cleaned.map((incoming) => {
+      const merged: ScheduledPost[] = cleaned.map((incoming): ScheduledPost => {
         const current = currentById.get(incoming.id);
         if (!current) return incoming;
         const protectedStatus: ScheduledPost['status'] = current.status === 'Published'
