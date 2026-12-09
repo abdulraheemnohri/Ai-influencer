@@ -290,7 +290,7 @@ studio.yourdomain.com {
 
 By default, direct webhook connectors accept HTTPS on port 443 only and reject DNS results pointing at private, loopback, link-local, carrier-NAT, multicast, reserved, or documentation networks. Dispatch uses a pinned resolved address and never follows redirects. A webhook must return JSON `{"published":true,"platformPostId":"..."}` to establish a Published outcome; generic 2xx responses and uncertain network results go to creator confirmation without automatic retry.
 
-Set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` only when connecting to a trusted private/LAN webhook. This intentionally permits local/private destinations, HTTP, and custom ports, so it increases the server's network exposure.
+Set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` only when connecting to a trusted private/LAN webhook. This permits RFC1918/loopback/ULA/CGNAT destinations and allows HTTP or custom ports only for those private targets; public destinations must still use HTTPS port 443. Link-local, cloud-metadata, multicast, unspecified, and reserved addresses remain blocked.
 
 
 ### Live voice security
