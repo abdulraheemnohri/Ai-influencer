@@ -207,7 +207,10 @@ function authorized(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const origin = req.headers.get('origin');
-  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+  let sameOrigin = false;
+  try { sameOrigin = !!origin && new URL(origin).origin === req.nextUrl.origin; }
+  catch { sameOrigin = false; }
+  if (!sameOrigin) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   }
 
