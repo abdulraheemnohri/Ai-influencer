@@ -8,7 +8,9 @@ test('publish lock rejects concurrent dispatch for the same post', () => {
   assert.equal(isPublishLocked('post-1'), true);
   assert.equal(isPublishLocked('post-2'), true);
   assert.equal(tryAcquirePublishLocks(['post-2']), null);
-  assert.equal(tryAcquirePublishLocks(['post-3']), null === tryAcquirePublishLocks(['post-3']) ? null : 'unexpected');
+  const independent = tryAcquirePublishLocks(['post-3']);
+  assert.ok(independent);
+  independent.release();
   first.release();
   assert.equal(isPublishLocked('post-1'), false);
   assert.equal(isPublishLocked('post-2'), false);
