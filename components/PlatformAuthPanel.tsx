@@ -109,7 +109,7 @@ export default function PlatformAuthPanel({
   adminToken,
   onAdminTokenChange,
 }: PlatformAuthPanelProps) {
-  const adminAuthHeaders = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
+  const adminAuthHeaders: Record<string, string> = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
   const [callbackUrl, setCallbackUrl] = useState('/api/auth/platforms/callback');
   const [originCallbackUrl, setOriginCallbackUrl] = useState('');
   const [serverMeta, setServerMeta] = useState<ServerOAuthMeta[]>([]);
