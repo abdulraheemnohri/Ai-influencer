@@ -178,7 +178,6 @@ export default function VoiceAudioPanel({ platform, adminToken }: VoiceAudioPane
         throw new Error('Enter PULSECRAFT_ADMIN_TOKEN in Server Control or Platform Connectors before starting a billable live session.');
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const ticketResponse = await fetch('/api/live/ticket', {
         method: 'POST',
         headers: { Authorization: `Bearer ${adminToken}` },
@@ -187,6 +186,8 @@ export default function VoiceAudioPanel({ platform, adminToken }: VoiceAudioPane
       if (!ticketResponse.ok || !ticketData.ticket) {
         throw new Error(ticketData.error || 'Unable to authorize a live voice session.');
       }
+
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
 
       const inputCtx = new AudioContext({ sampleRate: 16000 });
