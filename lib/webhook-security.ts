@@ -1,5 +1,4 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
-import type { LookupAddress, LookupFunction } from 'node:dns';
 import { request as httpRequest } from 'node:http';
 import type { IncomingMessage, RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -184,13 +183,13 @@ export async function postWebhookJson(
     throw new Error('Webhook request payload exceeds the 1 MiB safety limit.');
   }
 
-  const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
-    const record: LookupAddress = {
-      address: target.address,
-      family: target.family,
-    };
+  const pinnedLookup: NonNullable<RequestOptions['lookup']> = (
+    _hostname,
+    options,
+    callback,
+  ) => {
     if (typeof options === 'object' && options !== null && options.all) {
-      callback(null, [record]);
+      callback(null, [{ address: target.address, family: target.family }]);
     } else {
       callback(null, target.address, target.family);
     }
