@@ -184,7 +184,7 @@ export default function SchedulerPanel({
       active = false;
       window.clearInterval(interval);
     };
-  }, [onUpdateScheduledPosts]);
+  }, [onUpdateScheduledPosts, adminAuthHeaders]);
 
   const requestNotificationPermission = async () => {
     if (!('Notification' in window)) {
