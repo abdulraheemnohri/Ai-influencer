@@ -14,6 +14,7 @@ import type { SocialPlatform } from '@/lib/studio-types';
 
 interface VoiceAudioPanelProps {
   platform: SocialPlatform;
+  adminToken: string;
 }
 
 const PRESET_VOICES = ['Zephyr', 'Puck', 'Kore', 'Fenrir', 'Charon'] as const;
