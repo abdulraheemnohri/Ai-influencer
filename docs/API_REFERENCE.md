@@ -7,13 +7,13 @@ All REST endpoints run under `/api/*` via Next.js App Router, and live audio str
 ## 1. System Health
 
 ### `GET /api/server/control` (admin token required)
-Returns server runtime telemetry, storage writability, queue counts, and effective browser-assistance state. It does not expose secret values or filesystem paths.
+Returns server runtime telemetry, storage writability, queue counts, effective browser-assistance state, and background scheduler worker health (running state, interval, last tick, errors, and promotion counters). It does not expose secret values or raw filesystem paths.
 
 ### `PUT /api/server/control` (admin token + same-origin required)
 Persists scheduler enablement, due-reminder enablement, browser-assistance request, queue limit, and publish-log retention. Environment-level secrets and process restart controls remain outside the web UI.
 
 ### `GET /api/health`
-Returns server uptime, configured AI provider & social OAuth key counts, and current backend scheduler queue metrics.
+Returns server uptime, configured AI provider & social OAuth key counts, current backend scheduler queue metrics, and the API endpoint manifest.
 
 ---
 
@@ -73,7 +73,7 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 | `/api/ai/tts` | `POST` | Converts voiceover scripts to speech |
 | `/api/ai/transcribe` | `POST` | Transcribes audio clips |
 | `/api/ai/music` | `POST` | Generates background audio tracks |
-| `/ws/live` | `WebSocket` | Real-time Gemini Live bidirectional audio & transcript stream |
+| `/ws/live` | `WebSocket` | Real-time Gemini Live audio/transcription with browser Origin validation, payload cap, and concurrent-session limit |
 
 ---
 
@@ -113,3 +113,12 @@ The scheduler and publisher read platform authorization policy from the server-s
 ### Admin authorization for server mutations
 
 Use the exact `Authorization: Bearer <PULSECRAFT_ADMIN_TOKEN>` scheme for server-owned queue reads and mutations, publishing dispatch, manual confirmation/skip, due-reminder polling, schedule optimization, browser-assistance status/lifecycle, workspace settings reads/writes/reset, platform connection metadata, OAuth URL generation, direct connector credential management, platform verification, and disconnect operations. Mutating browser requests also require a same-origin `Origin` header. The Server Control Center, Scheduler, and Platform Connectors screens share the admin token in app memory; it is never returned by server APIs. Set the token in `.env.local` on the host and do not commit it.
+
+
+### Live WebSocket security
+
+The live endpoint accepts browser connections only from the configured `APP_URL`, the same request host/origin, or explicitly listed `PULSECRAFT_WS_ALLOWED_ORIGINS`. Missing Origin headers are rejected unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is intentionally enabled for a trusted native client. Payloads are capped at 1 MiB and concurrent sessions default to 4 (`PULSECRAFT_WS_MAX_CONNECTIONS`, bounded to 1–32). Origin validation is a CSRF defense, not account authentication.
+
+### Background scheduler worker
+
+The custom Node.js server starts a 30-second process-local worker. It only promotes due `Ready` posts to `awaiting_creator`, honors workspace timezone, server enablement, platform authorization, and daily posting caps, and persists queue state plus audit rows in one write. It never performs final platform submission or marks posts Published. The worker is intended for one long-running Node.js instance; multi-instance hosting requires shared transactional storage and leader coordination.
