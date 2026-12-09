@@ -142,7 +142,7 @@ npm run dev
 # Production build & start (keeps WebSocket /ws/live active)
 npm run build
 NODE_ENV=production npx tsx server.ts`,
-    notes: 'Requires Node.js 20 LTS or newer. Dev server listens on http://localhost:3000.',
+    notes: 'Requires Node.js 24.12 LTS or newer. Dev server listens on http://localhost:3000.',
   },
   {
     id: 'bun',
@@ -280,7 +280,7 @@ npm run dev`,
     id: 'nvm',
     label: 'nvm / fnm',
     badge: 'Version Managers',
-    summary: 'Pin Node.js 22 cleanly alongside other projects using nvm, fnm, or Volta.',
+    summary: 'Pin Node.js 24 cleanly alongside other projects using nvm, fnm, or Volta.',
     commands: `# nvm
 nvm install 22 && nvm use 22
 
