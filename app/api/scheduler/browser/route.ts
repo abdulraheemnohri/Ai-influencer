@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -36,7 +37,8 @@ function isLocalRequest(req: NextRequest) {
   return loopback && !!origin && new URL(origin).origin === req.nextUrl.origin;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   if (!enabled()) return NextResponse.json({ enabled: false, status: 'disabled' });
   try {
     await import('playwright');
@@ -56,6 +58,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   if (!isLocalRequest(req)) return NextResponse.json({ error: 'Browser assistance is restricted to same-origin localhost requests.' }, { status: 403 });
   if (!enabled()) return NextResponse.json({ error: 'Browser assistance is disabled. Enable it in the local server environment first.' }, { status: 403 });
 
@@ -96,6 +99,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   if (!isLocalRequest(req)) {
     return NextResponse.json({ error: 'Browser assistance is restricted to same-origin localhost requests.' }, { status: 403 });
   }
