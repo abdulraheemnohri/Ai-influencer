@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
+import { PLATFORM_PUBLISH_CAPABILITIES } from '@/lib/platform-capabilities';
 import { workspaceDayKey } from '@/lib/scheduler-worker-policy';
 import { hasVerifiedWebhookPublication, postWebhookJson, validateWebhookUrl, WebhookValidationError } from '@/lib/webhook-security';
 import {
@@ -180,9 +181,10 @@ ${post.hashtags.join(' ')}`
     };
   }
 
+  const capability = PLATFORM_PUBLISH_CAPABILITIES[post.platform];
   return {
     ok: false,
-    reason: `${post.platform} requires hosted media assets (video/image URL) for automated API upload; upload media in Visual Studio or mark Published after native posting.`,
+    reason: capability.detail,
   };
 }
 
