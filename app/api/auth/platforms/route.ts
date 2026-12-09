@@ -138,6 +138,7 @@ const PLATFORM_OAUTH_ENV: Record<SocialPlatform, PlatformOAuthMetaSpec> = {
 };
 
 export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const configuredAppUrl = (process.env.APP_URL || '').replace(/\/$/, '');
   const originUrl = req.nextUrl.origin.replace(/\/$/, '');
   const baseUrl = configuredAppUrl || originUrl;
