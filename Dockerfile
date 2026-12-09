@@ -4,6 +4,7 @@ RUN apk add --no-cache libc6-compat
 
 WORKDIR /app
 ENV PORT=3000
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 ARG GEMINI_API_KEY=ci-placeholder
 ARG APP_URL=http://localhost:3000
 
@@ -14,7 +15,7 @@ COPY . .
 ENV NODE_ENV=production
 RUN GEMINI_API_KEY="$GEMINI_API_KEY" APP_URL="$APP_URL" npm run build
 
-RUN mkdir -p /app/data && chown -R node:node /app
+RUN mkdir -p /app/data /app/.next/cache && chown -R node:node /app/data /app/.next
 USER node
 
 EXPOSE 3000
