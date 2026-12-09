@@ -126,3 +126,6 @@ Webhook result handling is intentionally conservative: HTTP 3xx/4xx responses ar
 
 
 **Publishing capability transparency:** Platform cards show whether a verified automated text adapter exists. X, LinkedIn, and Threads have direct text adapters; the other seven platforms use creator-assisted publishing until their platform-specific media or submission adapters are implemented. A live-dispatch request for an unsupported platform is routed into the manual Publishing Center, not reported as Published.
+
+
+The LinkedIn publishing adapter uses the versioned Posts API and reads `LINKEDIN_API_VERSION` (default `202611`) from the server environment so the API version can be updated without changing application code.
