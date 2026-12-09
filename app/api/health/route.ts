@@ -106,6 +106,12 @@ export const BACKEND_API_CATALOG = [
     description: 'Catalog & multi-provider testing (Gemini, Groq, OpenRouter, OpenAI, Anthropic, Mistral)',
   },
   {
+    method: 'POST',
+    path: '/api/live/ticket',
+    category: 'Realtime Voice',
+    description: 'Issues a short-lived single-use ticket after same-origin admin-token authorization',
+  },
+  {
     method: 'WS',
     path: '/ws/live',
     category: 'Realtime Voice',
