@@ -463,17 +463,20 @@ export async function POST(req: NextRequest) {
           });
           continue;
         } catch (err) {
+          // A network failure can occur after a platform accepted the request.
+          // Require creator verification instead of enabling a duplicate retry.
+          awaitingManualIds.add(post.id);
+          dailyCounts.set(dayKey, currentDayCount + 1);
           logs.push({
             id: `pub-${crypto.randomUUID().slice(0, 8)}`,
             postId: post.id,
             platform: post.platform,
             title: post.title,
             mode,
-            outcome: 'Failed',
-            detail:
-              err instanceof Error
-                ? err.message
-                : `${post.platform} network dispatch error.`,
+            outcome: 'Held for Approval',
+            detail: err instanceof Error
+              ? `The ${post.platform} API outcome is uncertain (${err.message}). Check the platform before confirming or skipping; automatic retry is held to prevent duplicate publication.`
+              : `The ${post.platform} API outcome is uncertain. Check the platform before confirming or skipping; automatic retry is held to prevent duplicate publication.`,
             timestamp: nowIso,
           });
           continue;
