@@ -1,8 +1,10 @@
 import {
-  DEFAULT_PROJECT_CONFIG,\n  DEFAULT_PLATFORM_AUTHS,
+  DEFAULT_PROJECT_CONFIG,
+  DEFAULT_PLATFORM_AUTHS,
   DEFAULT_SCHEDULED_POSTS,
   type DirectConnectorMode,
-  type PlatformAuthRecord,\n  type ProjectControlConfig,
+  type PlatformAuthRecord,
+  type ProjectControlConfig,
   type PublishLogEntry,
   type ScheduledPost,
   type SocialPlatform,
@@ -57,7 +59,8 @@ interface PulseCraftServerState {
   publishLogs: PublishLogEntry[];
   oauthSessions: Partial<Record<SocialPlatform, ServerOAuthSession>>;
   directConnectors: Partial<Record<SocialPlatform, DirectConnectorSession>>;
-  projectConfig: ProjectControlConfig;\n  platformAuths: PlatformAuthRecord[];
+  projectConfig: ProjectControlConfig;
+  platformAuths: PlatformAuthRecord[];
 }
 
 const globalForStore = globalThis as unknown as {
@@ -69,7 +72,8 @@ function persistStore(store: PulseCraftServerState): void {
   writePersistedSchedulerState({
     queue: store.queue,
     publishLogs: store.publishLogs,
-    projectConfig: store.projectConfig,\n    platformAuths: store.platformAuths,
+    projectConfig: store.projectConfig,
+    platformAuths: store.platformAuths,
   });
 }
 
@@ -79,7 +83,8 @@ function getStore(): PulseCraftServerState {
     globalForStore.__pulsecraftServerStore = {
       queue: Array.isArray(persisted?.queue) ? persisted.queue : [...DEFAULT_SCHEDULED_POSTS],
       publishLogs: Array.isArray(persisted?.publishLogs) ? persisted.publishLogs : [],
-      platformAuths: Array.isArray(persisted?.platformAuths) ? persisted.platformAuths : DEFAULT_PLATFORM_AUTHS.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined })),\n      oauthSessions: {},
+      platformAuths: Array.isArray(persisted?.platformAuths) ? persisted.platformAuths : DEFAULT_PLATFORM_AUTHS.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined })),
+      oauthSessions: {},
       directConnectors: {},
       projectConfig: persisted?.projectConfig && typeof persisted.projectConfig === 'object'
         ? { ...DEFAULT_PROJECT_CONFIG, ...persisted.projectConfig }
@@ -92,7 +97,19 @@ function getStore(): PulseCraftServerState {
   return globalForStore.__pulsecraftServerStore;
 }
 
-export function getServerPlatformAuths(): PlatformAuthRecord[] {\n  return getStore().platformAuths.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined }));\n}\n\nexport function setServerPlatformAuths(next: PlatformAuthRecord[]): PlatformAuthRecord[] {\n  const store = getStore();\n  // Connector URLs and credentials are not part of workspace policy persistence.\n  store.platformAuths = next.map((item) => ({ ...item, webhookUrl: undefined, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined }));\n  persistStore(store);\n  return getServerPlatformAuths();\n}\n\nexport function getServerProjectConfig(): ProjectControlConfig {
+export function getServerPlatformAuths(): PlatformAuthRecord[] {
+  return getStore().platformAuths.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined }));
+}
+
+export function setServerPlatformAuths(next: PlatformAuthRecord[]): PlatformAuthRecord[] {
+  const store = getStore();
+  // Connector URLs and credentials are not part of workspace policy persistence.
+  store.platformAuths = next.map((item) => ({ ...item, webhookUrl: undefined, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined }));
+  persistStore(store);
+  return getServerPlatformAuths();
+}
+
+export function getServerProjectConfig(): ProjectControlConfig {
   return { ...getStore().projectConfig };
 }
 
