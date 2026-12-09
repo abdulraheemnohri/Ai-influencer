@@ -94,5 +94,5 @@ Checks policy-cleared `Ready` posts against the configured workspace timezone, m
 - **Body**: `{ postId: string, action: 'opened' | 'confirm' | 'skip' }`
 - **Behavior**: records creator activity; only `confirm` changes the post status to `Published`.
 
-### `GET | POST /api/scheduler/browser`
-Returns the local browser feature status or opens a platform page in the persistent Playwright profile. Requires `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`. It does not fill or submit posts; creator action remains required.
+### `GET | POST | DELETE /api/scheduler/browser`
+Returns the local browser feature status, opens a platform page in the persistent Playwright profile, or closes the browser session. Requires `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true` for launch. Mutating browser actions are restricted to same-origin localhost requests. It does not fill or submit posts; creator action remains required.
