@@ -8,7 +8,7 @@
     "start": "node scripts/start.mjs",
     "lint": "eslint .",
     "clean": "next clean",
-    "test": "tsx --test tests/scheduler-time.test.ts tests/platform-policy.test.ts tests/server-control.test.ts tests/scheduler-worker.test.ts tests/ws-security.test.ts tests/webhook-security.test.ts tests/publish-lock.test.ts tests/live-tickets.test.ts tests/platform-capabilities.test.ts tests/linkedin-version.test.ts tests/manual-publish.test.ts",
+    "test": "tsx --test tests/scheduler-time.test.ts tests/platform-policy.test.ts tests/server-control.test.ts tests/scheduler-worker.test.ts tests/ws-security.test.ts tests/webhook-security.test.ts tests/publish-lock.test.ts tests/live-tickets.test.ts tests/platform-capabilities.test.ts tests/linkedin-version.test.ts tests/manual-publish.test.ts tests/runtime-settings.test.ts",
     "smoke": "node scripts/smoke-server.mjs",
     "verify:package": "node scripts/verify-package.mjs"
   },
@@ -55,9 +55,7 @@
   "files": [
     "app/",
     "components/",
-    "hooks/",
     "lib/",
-    "public/",
     "scripts/",
     "docs/",
     "server.ts",
