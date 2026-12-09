@@ -52,14 +52,6 @@ function sanitizePost(raw: unknown): ScheduledPost | null {
       typeof obj.optimalWindowLabel === 'string'
         ? obj.optimalWindowLabel
         : undefined,
-    manualPublishState:
-      obj.manualPublishState === 'awaiting_creator' || obj.manualPublishState === 'opened' || obj.manualPublishState === 'confirmed' || obj.manualPublishState === 'skipped'
-        ? obj.manualPublishState
-        : undefined,
-    manualPublishNotifiedAt:
-      typeof obj.manualPublishNotifiedAt === 'string' ? obj.manualPublishNotifiedAt : undefined,
-    manualPublishConfirmedAt:
-      typeof obj.manualPublishConfirmedAt === 'string' ? obj.manualPublishConfirmedAt : undefined,
   };
 }
 
@@ -82,7 +74,24 @@ export async function POST(req: NextRequest) {
       const cleaned = body.posts
         .map(sanitizePost)
         .filter((p): p is ScheduledPost => p !== null);
-      const updated = setServerQueue(cleaned);
+      const currentById = new Map(getServerQueue().map((post) => [post.id, post]));
+      const merged = cleaned.map((incoming) => {
+        const current = currentById.get(incoming.id);
+        if (!current) return incoming;
+        const protectedStatus = current.status === 'Published'
+          ? 'Published'
+          : incoming.status === 'Published'
+            ? current.status
+            : incoming.status;
+        return {
+          ...incoming,
+          status: protectedStatus,
+          manualPublishState: current.manualPublishState,
+          manualPublishNotifiedAt: current.manualPublishNotifiedAt,
+          manualPublishConfirmedAt: current.manualPublishConfirmedAt,
+        };
+      });
+      const updated = setServerQueue(merged);
       return NextResponse.json({ posts: updated, logs: getPublishLogs() });
     }
 
@@ -130,8 +139,7 @@ export async function PATCH(req: NextRequest) {
     const patch: Partial<ScheduledPost> = {};
     if (
       body.status === 'Queued' ||
-      body.status === 'Ready' ||
-      body.status === 'Published'
+      body.status === 'Ready'
     ) {
       patch.status = body.status;
     }
