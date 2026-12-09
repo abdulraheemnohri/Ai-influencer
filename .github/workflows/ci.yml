@@ -53,6 +53,7 @@ jobs:
           lib/scheduler-worker.ts
           lib/scheduler-worker-policy.ts
           lib/ws-security.ts
+          lib/webhook-security.ts
           server.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
@@ -61,8 +62,11 @@ jobs:
           tests/server-control.test.ts
           tests/scheduler-worker.test.ts
           tests/ws-security.test.ts
+          tests/webhook-security.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
+          scripts/start.mjs
+          scripts/smoke-server.mjs
       - name: Full repository lint (advisory)
         run: npm run lint
         continue-on-error: true
