@@ -149,3 +149,15 @@ Notifications are checked only while the Scheduler screen is open; there is no a
 ## Server-owned platform policy hardening
 
 The publishing and due-reminder endpoints now read the queue and platform policy from the server store. Effective platform connection status is derived from server-held OAuth sessions and direct connector sessions rather than accepted from browser settings. Publish requests may select a post ID and mode, but cannot replace the queue or submit client-defined authorization records. Platform policy edits are validated and persisted through PUT /api/auth/platforms. The policy sanitizer rejects client-asserted connected states, strips webhook URLs and connector modes, and clamps daily/hourly caps. Queue mutations and publishing requests require same-origin requests. A Local Bridge label alone is not treated as proof that a post was published; a verified server-side publisher must return success.
+
+
+## Background due-reminder worker
+
+The custom self-hosted Node.js runtime (`server.ts`) now starts a server-side reminder worker on boot. It checks every 30 seconds and:
+
+- processes only posts already marked `Ready`;
+- respects scheduler and due-reminder switches, platform revocation/read-only policy, and configured daily caps;
+- marks eligible posts `awaiting_creator`, persists the queue, and writes an audit entry;
+- never submits a post to a social platform or marks it Published automatically.
+
+The worker is process-local and requires the long-running `server.ts` process. It is not a durable distributed job queue and does not run in serverless deployments or while the host is stopped. The Scheduler UI continues to poll for state changes and display desktop notifications when open and permission is granted. For multi-instance hosting, use a shared database plus a durable queue/leader-lock implementation before enabling the worker on more than one replica.
