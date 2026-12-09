@@ -97,7 +97,7 @@ app.prepare().then(() => {
       ? parsedUrl.query.ticket
       : undefined;
     if (!consumeLiveTicket(ticket)) {
-      socket.write('HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n');
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
