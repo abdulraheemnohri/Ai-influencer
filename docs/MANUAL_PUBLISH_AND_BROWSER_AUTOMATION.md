@@ -161,3 +161,12 @@ The custom self-hosted Node.js runtime (`server.ts`) supports a server-side remi
 - never submits a post to a social platform or marks it Published automatically.
 
 The worker is process-local and requires the long-running `server.ts` process. Leave the flag false on additional replicas. It is not a durable distributed job queue and does not run in serverless deployments or while the host is stopped. The Scheduler UI continues to poll for state changes and display desktop notifications when open and permission is granted. For multi-instance hosting, use a shared database plus a durable queue and a leader-lock implementation before enabling the worker on more than one replica.
+
+
+### Custom webhook destination security and receipt contract
+
+Public webhook URLs must use HTTPS on port 443 and resolve only to public IP addresses. PulseCraft rejects localhost, private, loopback, link-local, carrier-NAT, multicast, reserved, and documentation addresses. DNS is revalidated at dispatch and the HTTP request is pinned to the resolved address; redirects are not followed. Requests time out after 10 seconds and are limited to 1 MiB.
+
+A generic HTTP 2xx means only that the webhook accepted a request. To mark a post as Published, the receiver must return an `application/json` response with `{"published":true,"platformPostId":"..."}`. If this receipt is absent or the network result is uncertain, PulseCraft moves the post to creator confirmation and will not blindly retry it. This prevents an accepted-but-unconfirmed webhook from being reported as published or duplicated.
+
+For a trusted local/LAN receiver such as a self-hosted n8n instance, explicitly set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` in the server environment. This permits private addresses, HTTP, and non-standard ports; only enable it when the webhook destination is under your control.
