@@ -186,7 +186,7 @@ export async function getAiProvidersCatalog(): Promise<AiProviderInfo[]> {
   let localModels: Array<{ name: string }> = [];
   let localReady = false;
   try {
-    const response = await fetch(\`${'${OLLAMA_LOCAL_BASE_URL}'}/api/tags\`, { signal: AbortSignal.timeout(1500), cache: 'no-store' });
+    const response = await fetch(OLLAMA_LOCAL_BASE_URL + '/api/tags', { signal: AbortSignal.timeout(1500), cache: 'no-store' });
     if (response.ok) {
       const payload = await response.json() as { models?: Array<{ name?: string }> };
       localModels = (payload.models || []).filter((model): model is { name: string } => typeof model.name === 'string');
@@ -227,7 +227,7 @@ export async function runWithAiProvider(params: {
     if (!modelId) throw new ProviderConfigError('Select a valid installed Ollama model.', 400);
     let response: Response;
     try {
-      response = await fetch(\`${'${OLLAMA_LOCAL_BASE_URL}'}/api/chat\`, {
+      response = await fetch(OLLAMA_LOCAL_BASE_URL + '/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
