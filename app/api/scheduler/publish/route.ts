@@ -3,7 +3,7 @@ import { hasValidAdminToken } from '@/lib/admin-auth';
 import { workspaceDayKey } from '@/lib/scheduler-worker-policy';
 import { hasVerifiedWebhookPublication, postWebhookJson, validateWebhookUrl, WebhookValidationError } from '@/lib/webhook-security';
 import {
-  commitServerQueueAndLogs,
+  commitServerQueuePostPatchesAndLogs,
   getDirectConnectorSession,
   getServerOAuthSession,
   getServerControlConfig,
@@ -11,6 +11,7 @@ import {
   getServerProjectConfig,
   getServerQueue,
 } from '@/lib/server-store';
+import { tryAcquirePublishLocks } from '@/lib/publish-lock';
 import {
   type PublishLogEntry,
   type ScheduledPost,
@@ -151,6 +152,7 @@ ${post.hashtags.join(' ')}`
 }
 
 export async function POST(req: NextRequest) {
+  let releasePublishLocks: (() => void) | undefined;
   if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const origin = req.headers.get('origin');
   if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
@@ -170,9 +172,40 @@ export async function POST(req: NextRequest) {
     const queue = getServerQueue();
     const auths = getServerPlatformAuths();
 
+    const requestedPost = body.postId
+      ? queue.find((post) => post.id === body.postId)
+      : undefined;
+    if (body.postId && !requestedPost) {
+      return NextResponse.json({ error: 'Scheduled post was not found.' }, { status: 404 });
+    }
+    if (
+      requestedPost &&
+      (
+        requestedPost.status === 'Published' ||
+        requestedPost.manualPublishState === 'confirmed' ||
+        requestedPost.manualPublishState === 'skipped'
+      )
+    ) {
+      return NextResponse.json({ error: 'This post is already in a terminal publishing state.' }, { status: 409 });
+    }
+    if (
+      requestedPost &&
+      (requestedPost.manualPublishState === 'awaiting_creator' || requestedPost.manualPublishState === 'opened')
+    ) {
+      return NextResponse.json({
+        error: 'This post is waiting for creator confirmation. Verify the destination and confirm or skip it before attempting another dispatch.',
+      }, { status: 409 });
+    }
+
     const targetPosts = body.postId
-      ? queue.filter((p) => p.id === body.postId)
-      : queue.filter((p) => p.status !== 'Published' && p.manualPublishState !== 'skipped');
+      ? queue.filter((post) => post.id === body.postId)
+      : queue.filter((post) =>
+          post.status !== 'Published' &&
+          post.manualPublishState !== 'skipped' &&
+          post.manualPublishState !== 'confirmed' &&
+          post.manualPublishState !== 'awaiting_creator' &&
+          post.manualPublishState !== 'opened'
+        );
 
     if (targetPosts.length === 0) {
       return NextResponse.json(
@@ -180,6 +213,14 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const lease = tryAcquirePublishLocks(targetPosts.map((post) => post.id));
+    if (!lease) {
+      return NextResponse.json({
+        error: 'One or more selected posts are already being dispatched. Wait for the current result before retrying.',
+      }, { status: 409 });
+    }
+    releasePublishLocks = lease.release;
 
     const timezone = projectConfig.timezone || 'UTC';
     const dailyCounts = new Map<string, number>();
@@ -453,18 +494,20 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const updatedQueue = queue.map((p) => {
-      if (publishedIds.has(p.id)) return { ...p, status: 'Published' as const };
-      if (awaitingManualIds.has(p.id)) {
-        return {
-          ...p,
+    const patches: Array<{ id: string; patch: Partial<ScheduledPost> }> = [
+      ...[...publishedIds].map((id) => ({
+        id,
+        patch: { status: 'Published' as const },
+      })),
+      ...[...awaitingManualIds].map((id) => ({
+        id,
+        patch: {
           manualPublishState: 'awaiting_creator' as const,
           manualPublishNotifiedAt: nowIso,
-        };
-      }
-      return p;
-    });
-    const committed = commitServerQueueAndLogs(updatedQueue, logs);
+        },
+      })),
+    ];
+    const committed = commitServerQueuePostPatchesAndLogs(patches, logs);
 
     return NextResponse.json({
       posts: committed.queue,
@@ -480,5 +523,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 400 }
     );
+  } finally {
+    releasePublishLocks?.();
   }
 }
