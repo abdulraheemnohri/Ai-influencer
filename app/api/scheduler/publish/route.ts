@@ -4,6 +4,7 @@ import {
   getDirectConnectorSession,
   getPublishLogs,
   getServerOAuthSession,
+  getServerControlConfig,
   getServerPlatformAuths,
   getServerProjectConfig,
   getServerQueue,
@@ -154,6 +155,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   }
   try {
+    const serverControl = getServerControlConfig();
+    if (!serverControl.schedulerEnabled) return NextResponse.json({ error: 'Server scheduler is disabled in Server Control Center.' }, { status: 423 });
     const projectConfig = getServerProjectConfig();
     const body = (await req.json()) as {
       mode?: 'live' | 'manual';
