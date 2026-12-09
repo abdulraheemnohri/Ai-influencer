@@ -24,6 +24,7 @@ import {
   Key,
   PlugZap,
 } from 'lucide-react';
+import type { PlatformPublishCapability } from '@/lib/platform-capabilities';
 import type {
   AuthApprovalMode,
   AuthConnectionStatus,
@@ -50,6 +51,7 @@ interface DirectConnectorMeta {
 
 interface ServerOAuthMeta {
   platform: SocialPlatform;
+  publishCapability: PlatformPublishCapability;
   oauthReady: boolean;
   clientIdConfigured: boolean;
   clientSecretConfigured: boolean;
@@ -995,6 +997,16 @@ export default function PlatformAuthPanel({
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                     Owner: {auth.roleOwner} · Updated {auth.lastVerifiedAt}
                   </p>
+                  {meta?.publishCapability && (
+                    <div className="mt-2 max-w-xl space-y-1">
+                      <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ${meta.publishCapability.automated ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'}`}>
+                        {meta.publishCapability.label}
+                      </span>
+                      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        {meta.publishCapability.detail}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs font-medium">
