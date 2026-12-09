@@ -14,7 +14,9 @@ function hasAdminToken(req: NextRequest) {
 
 function isSameOrigin(req: NextRequest) {
   const origin = req.headers.get('origin');
-  return !!origin && new URL(origin).origin === req.nextUrl.origin;
+  if (!origin) return false;
+  try { return new URL(origin).origin === req.nextUrl.origin; }
+  catch { return false; }
 }
 
 function snapshot() {
