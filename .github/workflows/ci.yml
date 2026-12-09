@@ -52,6 +52,7 @@ jobs:
           lib/server-control.ts
           lib/scheduler-worker.ts
           lib/scheduler-worker-policy.ts
+          lib/ws-security.ts
           server.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
@@ -59,6 +60,7 @@ jobs:
           components/ConfigurationDock.tsx
           tests/server-control.test.ts
           tests/scheduler-worker.test.ts
+          tests/ws-security.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
       - name: Full repository lint (advisory)
