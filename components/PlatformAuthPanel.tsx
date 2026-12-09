@@ -438,7 +438,8 @@ export default function PlatformAuthPanel({
           ? `&scopes=${encodeURIComponent(auth.scopes.join(','))}`
           : '';
       const res = await fetch(
-        `/api/auth/platforms/url?platform=${encodeURIComponent(auth.platform)}${scopeQuery}`
+        `/api/auth/platforms/url?platform=${encodeURIComponent(auth.platform)}${scopeQuery}`,
+        { headers: adminAuthHeaders }
       );
       const data = (await res.json()) as {
         url?: string;
