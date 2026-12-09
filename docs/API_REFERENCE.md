@@ -142,3 +142,6 @@ For a trusted local/LAN receiver such as a self-hosted n8n instance, explicitly 
 ### Duplicate-dispatch protection
 
 The self-hosted server takes a per-post in-flight lock before dispatching a batch. A second request for the same post receives HTTP 409 while the first request is in progress. Manual confirm/skip actions share the same lock. After a webhook or official API network timeout, or another uncertain response, the post is moved to creator confirmation and excluded from further automatic/live dispatch until the creator resolves it. Queue state patches are merged into the latest server queue before the state file and audit entries are persisted, so an async platform request does not overwrite unrelated queue edits. The lock is process-local, matching the single-instance JSON-store deployment model.
+
+
+Webhook result handling is intentionally conservative: HTTP 3xx/4xx responses are recorded as rejected/failed and remain retryable without consuming daily quota. HTTP 5xx responses and 2xx responses without the explicit publication receipt remain in creator verification and are excluded from automatic retry because the receiver may have completed the external side effect. Requests have a 10-second absolute wall-clock deadline and a 64 KiB response limit; exceeding either aborts the request/socket.
