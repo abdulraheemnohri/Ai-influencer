@@ -244,6 +244,12 @@ export async function postWebhookJson(
   };
 
   return await new Promise<WebhookHttpResult>((resolve, reject) => {
+    let absoluteTimeout: ReturnType<typeof setTimeout> | undefined;
+    let destroyRequest: ((error: Error) => void) | undefined;
+    const clearDeadline = () => {
+      if (absoluteTimeout) clearTimeout(absoluteTimeout);
+    };
+
     const onResponse = (response: IncomingMessage) => {
       const chunks: Buffer[] = [];
       let received = 0;
@@ -251,12 +257,18 @@ export async function postWebhookJson(
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         received += buffer.length;
         if (received > responseLimit) {
-          response.destroy(new Error('Webhook response exceeded the configured size limit.'));
+          const error = new Error('Webhook response exceeded the configured size limit.');
+          // Destroy both the readable response and its request/socket so the
+          // peer cannot keep streaming discarded bytes after the limit.
+          clearDeadline();
+          destroyRequest?.(error);
+          response.destroy(error);
           return;
         }
         chunks.push(buffer);
       });
       response.on('end', () => {
+        clearDeadline();
         const body = Buffer.concat(chunks).toString('utf8');
         const status = response.statusCode || 0;
         resolve({
@@ -266,7 +278,14 @@ export async function postWebhookJson(
           ok: status >= 200 && status < 300,
         });
       });
-      response.on('error', reject);
+      response.on('aborted', () => {
+        clearDeadline();
+        reject(new Error('Webhook response was aborted before completion.'));
+      });
+      response.on('error', (error) => {
+        clearDeadline();
+        reject(error);
+      });
     };
 
     const req = target.url.protocol === 'https:'
@@ -275,16 +294,21 @@ export async function postWebhookJson(
           servername: isIP(target.hostname) ? undefined : target.hostname,
         }, onResponse)
       : httpRequest(requestOptions, onResponse);
+    destroyRequest = (error) => req.destroy(error);
 
-    const absoluteTimeout = setTimeout(() => {
+    // This is a true wall-clock deadline. It is cleared only after the entire
+    // response ends (or the request errors), not when the request object closes.
+    absoluteTimeout = setTimeout(() => {
       req.destroy(new Error('Webhook request exceeded the total time limit.'));
     }, timeoutMs);
     absoluteTimeout.unref?.();
     req.setTimeout(timeoutMs, () => {
       req.destroy(new Error('Webhook request timed out while waiting for activity.'));
     });
-    req.on('close', () => clearTimeout(absoluteTimeout));
-    req.on('error', reject);
+    req.on('error', (error) => {
+      clearDeadline();
+      reject(error);
+    });
     req.end(serialized);
   });
 }
