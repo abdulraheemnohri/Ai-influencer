@@ -33,7 +33,7 @@ jobs:
           npx eslint
           app/api/scheduler/manual/route.ts
           app/api/scheduler/manual-drafts/route.ts
-          app/api/scheduler/manual-drafts/\\[id\\]/\\[action\\]/route.ts
+          app/api/scheduler/manual-drafts/'[id]'/'[action]'/route.ts
           app/api/scheduler/notifications/route.ts
           app/api/scheduler/optimize/route.ts
           app/api/scheduler/browser/route.ts
@@ -52,6 +52,7 @@ jobs:
           lib/server-store.ts
           lib/manual-publish.ts
           lib/manual-publish-service.ts
+          lib/runtime-settings.ts
           lib/scheduler-persistence.ts
           lib/scheduler-time.ts
           lib/platform-policy.ts
@@ -80,6 +81,7 @@ jobs:
           tests/publish-lock.test.ts
           tests/live-tickets.test.ts
           tests/manual-publish.test.ts
+          tests/runtime-settings.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
           tests/platform-capabilities.test.ts
