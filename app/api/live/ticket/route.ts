@@ -1,0 +1,44 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
+import { issueLiveTicket } from '@/lib/live-tickets';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) {
+    return NextResponse.json(
+      { error: 'Server admin token required to start a billable live session.' },
+      { status: 403 },
+    );
+  }
+
+  const origin = req.headers.get('origin');
+  let sameOrigin = false;
+  try {
+    sameOrigin = Boolean(origin) && new URL(origin!).origin === req.nextUrl.origin;
+  } catch {
+    sameOrigin = false;
+  }
+  if (!sameOrigin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
+
+  try {
+    const issued = issueLiveTicket();
+    return NextResponse.json(
+      {
+        ticket: issued.ticket,
+        expiresAt: new Date(issued.expiresAt).toISOString(),
+        expiresInSeconds: 60,
+        singleUse: true,
+      },
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } },
+    );
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Unable to issue live session ticket.' },
+      { status: 503 },
+    );
+  }
+}
