@@ -490,7 +490,7 @@ export default function InfluencerStudioApp() {
       }
       void fetch('/api/settings', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
         body: JSON.stringify(next),
       }).catch(() => {});
       return next;
@@ -505,7 +505,7 @@ export default function InfluencerStudioApp() {
       const [settingsRes, queueRes] = await Promise.all([
         fetch('/api/settings', {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
           body: JSON.stringify(projectConfig),
         }),
         fetch('/api/scheduler/queue', {
@@ -630,7 +630,7 @@ export default function InfluencerStudioApp() {
       // ignore
     }
     await Promise.all([
-      fetch('/api/settings', { method: 'DELETE' }).catch(() => {}),
+      fetch('/api/settings', { method: 'DELETE', headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }).catch(() => {}),
       fetch('/api/scheduler/queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
