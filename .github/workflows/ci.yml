@@ -97,5 +97,8 @@ jobs:
 
       - name: Production server smoke test
         run: npm run smoke
+
+      - name: Verify npm package contents
+        run: npm run verify:package
         env:
           GEMINI_API_KEY: ci-placeholder
