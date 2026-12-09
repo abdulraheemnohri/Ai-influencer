@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import WebSocket from 'ws';
 
 const port = Number(process.env.PULSECRAFT_SMOKE_PORT || 3187);
 const dataDir = mkdtempSync(join(tmpdir(), 'pulsecraft-smoke-'));
@@ -65,6 +66,33 @@ try {
   }
 
   if (!healthy) throw new Error('Production server did not pass /api/health within 45 seconds.');
+
+  const rejectedStatus = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/live`, {
+      headers: { Origin: 'https://not-allowed.invalid' },
+    });
+    const timeout = setTimeout(() => {
+      ws.terminate();
+      reject(new Error('WebSocket origin smoke test timed out.'));
+    }, 5000);
+    ws.once('unexpected-response', (_request, response) => {
+      clearTimeout(timeout);
+      response.resume();
+      resolve(response.statusCode || 0);
+    });
+    ws.once('open', () => {
+      clearTimeout(timeout);
+      ws.close();
+      reject(new Error('Cross-origin WebSocket request unexpectedly opened.'));
+    });
+    ws.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+  });
+  if (rejectedStatus !== 403) {
+    throw new Error(`Untrusted WebSocket Origin should return HTTP 403, received ${rejectedStatus}.`);
+  }
 
   const control = await fetch(`${baseUrl}/api/server/control`, {
     headers: { Authorization: `Bearer ${env.PULSECRAFT_ADMIN_TOKEN}` },
