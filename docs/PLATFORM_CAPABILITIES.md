@@ -5,7 +5,7 @@ PulseCraft prepares creator content for ten social platforms. An account's OAuth
 | Platform | Current publication path | Automated adapter |
 | --- | --- | --- |
 | X | Official text-post API | Yes |
-| LinkedIn | Official text UGC-post API | Yes |
+| LinkedIn | Official versioned Posts API (text) | Yes |
 | Threads | Official text-post create/publish API | Yes |
 | Instagram | Creator-assisted; image/video upload adapter still required | No |
 | TikTok | Creator-assisted; video upload adapter still required | No |
@@ -28,3 +28,5 @@ Instagram, TikTok, YouTube, Facebook, Pinterest, and Snapchat rely on platform-s
 ## Adding an adapter
 
 Implement one platform at a time behind a typed capability declaration and server-side authorization gate. Each adapter must verify scopes, upload media through the official API, handle asynchronous processing and rate limits, return the platform post ID, and have mocked contract tests plus an integration test with a developer/test account before its capability is marked automated.
+
+LinkedIn's implementation uses the versioned Posts API rather than the legacy UGC Posts endpoint. Set LINKEDIN_API_VERSION in the environment to override the default version when LinkedIn rolls a new supported Marketing API version.
