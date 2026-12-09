@@ -3,13 +3,11 @@ export const OLLAMA_LOCAL_BASE_URL = 'http://127.0.0.1:11434';
 export function validateLocalModelName(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const model = value.trim();
-  if (
-    !model ||
-    model.length > 128 ||
-    model.startsWith('/') ||
-    model.includes('..') ||
-    !/^(?:[a-zA-Z0-9._-]+\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[a-zA-Z0-9][a-zA-Z0-9._-]*)?$/.test(model)
-  ) return null;
+  if (!model || model.length > 128 || model.startsWith('/') || model.includes('..')) return null;
+  const parts = model.split('/');
+  if (parts.length > 2) return null;
+  const validPart = /^[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[a-zA-Z0-9][a-zA-Z0-9._-]*)?$/;
+  if (parts.some((part) => !validPart.test(part))) return null;
   return model;
 }
 
