@@ -153,7 +153,7 @@ export function getServerQueue(): ScheduledPost[] {
 
 export function setServerQueue(next: ScheduledPost[]): ScheduledPost[] {
   const store = getStore();
-  store.queue = [...next];
+  store.queue = [...next].slice(0, store.serverControl.maxQueueItems);
   persistStore(store);
   return [...store.queue];
 }
