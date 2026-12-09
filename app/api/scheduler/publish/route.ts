@@ -192,6 +192,9 @@ export async function POST(req: NextRequest) {
     const nowIso = new Date().toISOString();
 
     for (const post of targetPosts) {
+      if (mode === 'manual' && (post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened')) {
+        continue;
+      }
       const auth =
         auths.find((a) => a.platform === post.platform) ||
         DEFAULT_PLATFORM_AUTHS.find((a) => a.platform === post.platform)!;
