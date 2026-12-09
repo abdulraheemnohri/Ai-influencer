@@ -135,7 +135,7 @@ The first implementation now includes:
 
 ### Actual implemented endpoints
 
-- `GET /api/scheduler/notifications`: promote due posts into the manual publishing center and return updated queue state.
+- `POST /api/scheduler/notifications`: promote due posts into the manual publishing center and return updated queue state. Requires a same-origin request; it is intentionally not a mutating GET.
 - `POST /api/scheduler/manual`: body `{ postId, action: 'opened' | 'confirm' | 'skip' }`.
 - `GET /api/scheduler/browser`: feature-flag and Playwright availability status.
 - `POST /api/scheduler/browser`: body `{ platform }`; open the platform page in the local persistent browser.
