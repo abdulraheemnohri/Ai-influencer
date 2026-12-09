@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   hasVerifiedWebhookPublication,
   isAllowedWebhookAddress,
+  isExplicitPrivateWebhookAddress,
   parseWebhookUrl,
 } from '../lib/webhook-security';
 
@@ -57,6 +58,10 @@ test('private webhook targets require an explicit opt-in', () => {
   assert.equal(isAllowedWebhookAddress('100.75.1.4', true), true);
   assert.equal(isAllowedWebhookAddress('fc00::1', true), true);
   assert.equal(isAllowedWebhookAddress('8.8.8.8', true), true);
+  assert.equal(isExplicitPrivateWebhookAddress('10.24.1.4'), true);
+  assert.equal(isExplicitPrivateWebhookAddress('100.75.1.4'), true);
+  assert.equal(isExplicitPrivateWebhookAddress('fc00::1'), true);
+  assert.equal(isExplicitPrivateWebhookAddress('8.8.8.8'), false);
   // The opt-in does not permit cloud metadata, link-local, multicast,
   // unspecified, or reserved addresses.
   assert.equal(isAllowedWebhookAddress('169.254.169.254', true), false);
