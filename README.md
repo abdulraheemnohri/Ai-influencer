@@ -119,3 +119,6 @@ Run `npm test` for scheduler time, worker policy, WebSocket origin, platform pol
 ### Live voice session authentication
 
 Live voice and transcription sessions require a server admin token. The Voice & Audio panel requests a short-lived, single-use ticket from `POST /api/live/ticket`; the server consumes it during the WebSocket handshake. Tickets expire after 60 seconds and cannot be replayed. Configure the same `PULSECRAFT_ADMIN_TOKEN` used by Server Control Center, enter it in Server Control or Platform Connectors, then start a live session. Origin validation, connection limits, and payload limits still apply.
+
+
+Webhook result handling is intentionally conservative: HTTP 3xx/4xx responses are recorded as rejected/failed and remain retryable without consuming daily quota. HTTP 5xx responses and 2xx responses without the explicit publication receipt remain in creator verification and are excluded from automatic retry because the receiver may have completed the external side effect. Requests have a 10-second absolute wall-clock deadline and a 64 KiB response limit; exceeding either aborts the request/socket.
