@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
 import { PLATFORM_PUBLISH_CAPABILITIES } from '@/lib/platform-capabilities';
+import { DEFAULT_LINKEDIN_API_VERSION, resolveLinkedInApiVersion } from '@/lib/linkedin-version';
 import { workspaceDayKey } from '@/lib/scheduler-worker-policy';
 import { hasVerifiedWebhookPublication, postWebhookJson, validateWebhookUrl, WebhookValidationError } from '@/lib/webhook-security';
 import {
@@ -17,6 +18,11 @@ import {
   type PublishLogEntry,
   type ScheduledPost,
 } from '@/lib/studio-types';
+
+const LINKEDIN_API_VERSION = resolveLinkedInApiVersion(
+  process.env.LINKEDIN_API_VERSION,
+  DEFAULT_LINKEDIN_API_VERSION,
+);
 
 async function dispatchLiveOAuthPost(
   post: ScheduledPost,
@@ -83,30 +89,32 @@ ${post.hashtags.join(' ')}`
         reason: 'LinkedIn OpenID sub missing from authorized profile.',
       };
     }
-    const liRes = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+    const liRes = await fetch('https://api.linkedin.com/rest/posts', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
         'X-Restli-Protocol-Version': '2.0.0',
+        'Linkedin-Version': LINKEDIN_API_VERSION,
       },
       body: JSON.stringify({
         author: `urn:li:person:${meData.sub}`,
-        lifecycleState: 'PUBLISHED',
-        specificContent: {
-          'com.linkedin.ugc.ShareContent': {
-            shareCommentary: { text: fullBody.slice(0, 3000) },
-            shareMediaCategory: 'NONE',
-          },
+        commentary: fullBody.slice(0, 3000),
+        visibility: 'PUBLIC',
+        distribution: {
+          feedDistribution: 'MAIN_FEED',
+          targetEntities: [],
+          thirdPartyDistributionChannels: [],
         },
-        visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
+        lifecycleState: 'PUBLISHED',
+        isReshareDisabledByAuthor: false,
       }),
     });
     if (!liRes.ok) {
       const errText = await liRes.text();
       return {
         ok: false,
-        reason: `LinkedIn ugcPosts rejected (${liRes.status}): ${errText.slice(0, 160)}`,
+        reason: `LinkedIn Posts API rejected (${liRes.status}): ${errText.slice(0, 160)}`,
       };
     }
     const platformPostId =
@@ -122,7 +130,7 @@ ${post.hashtags.join(' ')}`
     return {
       ok: true,
       platformPostId: platformPostId.trim(),
-      detail: `Published to LinkedIn UGC Posts (post ${platformPostId.trim()}) via OAuth 2.0.`,
+      detail: `Published to LinkedIn Posts API (post ${platformPostId.trim()}) via OAuth 2.0.`,
     };
   }
 
