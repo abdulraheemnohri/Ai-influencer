@@ -194,6 +194,7 @@ const TABLET_RAIL_TABS: StudioTab[] = [
 
 export default function InfluencerStudioApp() {
   const [activeTab, setActiveTab] = useState<StudioTab>('dashboard');
+  const [serverAdminToken, setServerAdminToken] = useState('');
   const [screenMode, setScreenMode] = useState<ScreenViewMode>('auto');
   const [platform, setPlatform] = useState<SocialPlatform>('Instagram');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -1123,6 +1124,8 @@ export default function InfluencerStudioApp() {
               {activeTab === 'auth' && (
                 <PlatformAuthPanel
                   platformAuths={platformAuths}
+                  adminToken={serverAdminToken}
+                  onAdminTokenChange={setServerAdminToken}
                   onUpdateAuths={persistPlatformAuths}
                 />
               )}
@@ -1148,7 +1151,7 @@ export default function InfluencerStudioApp() {
 
               {activeTab === 'litert' && <LiteRtPanel />}
 
-              {activeTab === 'server' && <ServerControlCenter />}
+              {activeTab === 'server' && <ServerControlCenter adminToken={serverAdminToken} onAdminTokenChange={setServerAdminToken} />}
 
               {activeTab === 'settings' && (
                 <SettingsPanel
