@@ -190,6 +190,60 @@ export function getServerQueue(): ScheduledPost[] {
   return [...getStore().queue];
 }
 
+/**
+ * Atomically promote due posts and append their audit rows in the same
+ * persistence write. Re-checks eligibility against the current server queue
+ * so stale worker snapshots cannot duplicate a promotion.
+ */
+export function promoteDueQueuePostsToCreatorApproval(
+  postIds: string[],
+  notifiedAt: string
+): number {
+  const store = getStore();
+  const requested = new Set(postIds);
+  if (requested.size === 0) return 0;
+
+  const eligible = store.queue.filter((post) =>
+    requested.has(post.id) &&
+    post.status === 'Ready' &&
+    post.manualPublishState !== 'awaiting_creator' &&
+    post.manualPublishState !== 'opened' &&
+    post.manualPublishState !== 'confirmed' &&
+    post.manualPublishState !== 'skipped'
+  );
+  if (eligible.length === 0) return 0;
+
+  const eligibleIds = new Set(eligible.map((post) => post.id));
+  store.queue = store.queue.map((post) =>
+    eligibleIds.has(post.id)
+      ? {
+          ...post,
+          manualPublishState: 'awaiting_creator' as const,
+          manualPublishNotifiedAt: notifiedAt,
+        }
+      : post
+  );
+
+  const logs: PublishLogEntry[] = eligible.map((post) => ({
+    id: `rem-${crypto.randomUUID().slice(0, 8)}`,
+    postId: post.id,
+    platform: post.platform,
+    title: post.title,
+    mode: 'manual',
+    outcome: 'Held for Approval',
+    detail: 'Background scheduler marked this Ready post for creator-confirmed publishing. No platform submission was performed.',
+    timestamp: notifiedAt,
+  }));
+  store.publishLogs = [...logs, ...store.publishLogs].slice(
+    0,
+    store.serverControl.publishLogRetention
+  );
+
+  // Queue state and audit rows must never be persisted separately.
+  persistStore(store);
+  return eligible.length;
+}
+
 export function setServerQueue(next: ScheduledPost[]): ScheduledPost[] {
   const store = getStore();
   store.queue = [...next].slice(0, store.serverControl.maxQueueItems);
