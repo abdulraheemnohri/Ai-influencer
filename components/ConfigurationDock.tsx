@@ -42,7 +42,6 @@ type InstallMethodId =
   | 'bun'
   | 'pnpm'
   | 'yarn'
-  | 'docker'
   | 'windows'
   | 'macos'
   | 'linux'
@@ -142,7 +141,7 @@ npm run dev
 
 # Production build & start (keeps WebSocket /ws/live active)
 npm run build
-NODE_ENV=production npx tsx server.ts`,
+npm run start`,
     notes: 'Requires Node.js 24.12 LTS or newer. Dev server listens on http://localhost:3000.',
   },
   {
@@ -158,7 +157,7 @@ bun run dev
 
 # Production
 bun run build
-NODE_ENV=production bunx tsx server.ts`,
+npm run start`,
     notes: 'Uses the workspace bun.lock directly for deterministic fast installs.',
   },
   {
@@ -174,7 +173,7 @@ pnpm dev
 
 # Production
 pnpm build
-NODE_ENV=production pnpm exec tsx server.ts`,
+pnpm start`,
     notes: 'Ideal for monorepos and strict dependency isolation.',
   },
   {
@@ -190,24 +189,8 @@ yarn dev
 
 # Production
 yarn build
-NODE_ENV=production yarn tsx server.ts`,
+yarn start`,
     notes: 'Supports Yarn 1.x and Yarn Modern via Corepack.',
-  },
-  {
-    id: 'docker',
-    label: 'Docker',
-    badge: 'Container + Compose',
-    summary: 'Isolated Alpine Node 24 container exposing HTTP + /ws/live on port 3000.',
-    commands: `cp .env.example .env.local
-# Populate GEMINI_API_KEY and APP_URL in .env.local
-
-# Option 1: Docker Compose
-docker compose up -d --build
-
-# Option 2: Docker CLI
-docker build -t pulsecraft-studio .
-docker run -d --name pulsecraft -p 3000:3000 --env-file .env.local --restart unless-stopped pulsecraft-studio`,
-    notes: 'Refer to the GitHub repository (github.com/abdulraheemnohri/Ai-influencer) for full Dockerfile & docker-compose.yml templates.',
   },
   {
     id: 'windows',
@@ -225,7 +208,7 @@ npm run dev
 
 # Production in PowerShell
 npm run build
-$env:NODE_ENV="production"; npx tsx server.ts`,
+npm run start`,
     notes: 'Optional LAN rule: New-NetFirewallRule -DisplayName "PulseCraft 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow',
   },
   {
@@ -233,14 +216,14 @@ $env:NODE_ENV="production"; npx tsx server.ts`,
     label: 'macOS',
     badge: 'Apple Silicon / Intel',
     summary: 'Homebrew toolchain setup plus optional PM2 background daemon.',
-    commands: `brew install node@22 git
+    commands: `brew install node@24 git
 git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
 cp .env.example .env.local && nano .env.local
 npm install && npm run build
 
 # Run with PM2 background manager
 npm install -g pm2
-pm2 start "npx tsx server.ts" --name pulsecraft --env production
+pm2 start npm --name pulsecraft -- start
 pm2 save`,
     notes: 'Tested on Apple Silicon M1–M4 and Intel Macs.',
   },
@@ -260,7 +243,7 @@ sudo apt install -y nodejs
 git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
 cp .env.example .env.local
 npm install && npm run build
-NODE_ENV=production npx tsx server.ts`,
+npm run start`,
     notes: 'Copy the systemd unit and Nginx Upgrade header snippet from the repository self-hosting guide on GitHub.',
   },
   {
@@ -283,16 +266,16 @@ npm run dev`,
     badge: 'Version Managers',
     summary: 'Pin Node.js 24 cleanly alongside other projects using nvm, fnm, or Volta.',
     commands: `# nvm
-nvm install 22 && nvm use 22
+nvm install 24.12.0 && nvm use 24.12.0
 
 # fnm (macOS / Linux / Windows)
-fnm install 22 && fnm use 22
+fnm install 24.12.0 && fnm use 24.12.0
 
 # Volta
-volta install node@22 npm@10
+volta install node@24.12.0 npm@10
 
 npm install && npm run dev`,
-    notes: 'Recommended if your system global Node is older than v20.',
+    notes: 'Node.js 24.12 or newer is required.',
   },
 ];
 
@@ -1406,7 +1389,7 @@ export default function ConfigurationDock({
                       Runtime Entrypoint &amp; Port 3000 Note
                     </p>
                     <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Always launch via <span className="font-mono">server.ts</span> (<span className="font-mono">npm run dev</span>, <span className="font-mono">bun run dev</span>, or <span className="font-mono">NODE_ENV=production npx tsx server.ts</span>) instead of <span className="font-mono">next start</span> alone so WebSocket <span className="font-mono">/ws/live</span> upgrades remain active.
+                      Always launch via <span className="font-mono">server.ts</span> (<span className="font-mono">npm run dev</span>, <span className="font-mono">bun run dev</span>, or <span className="font-mono">npm run start</span>) instead of <span className="font-mono">next start</span> alone so WebSocket <span className="font-mono">/ws/live</span> upgrades remain active.
                     </p>
                   </div>
                 </div>
