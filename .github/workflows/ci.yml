@@ -36,6 +36,8 @@ jobs:
           app/api/scheduler/notifications/route.ts
           app/api/scheduler/publish/route.ts
           app/api/scheduler/queue/route.ts
+          app/api/auth/platforms/route.ts
+          components/InfluencerStudioApp.tsx
           components/SchedulerPanel.tsx
           lib/server-store.ts
           lib/scheduler-persistence.ts
