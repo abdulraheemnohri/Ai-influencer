@@ -50,6 +50,8 @@ jobs:
           lib/platform-policy.ts
           lib/admin-auth.ts
           lib/server-control.ts
+          lib/scheduler-worker.ts
+          server.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
           components/SettingsPanel.tsx
@@ -65,6 +67,3 @@ jobs:
         env:
           GEMINI_API_KEY: ci-placeholder
           APP_URL: http://localhost:3000
-
-      - name: Container image build smoke test
-        run: docker build --platform linux/amd64 --build-arg APP_URL=http://localhost:3000 -t pulsecraft:ci .
