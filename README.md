@@ -2,15 +2,15 @@
 
 **Repository**: [github.com/abdulraheemnohri/Ai-influencer](https://github.com/abdulraheemnohri/Ai-influencer)
 
-**Current release target:** `0.2.0` (self-hosted application image).
+**Current release target:** `0.2.0` (self-hosted Node.js application package).
 
 A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`server.ts`)** creator operations studio built for influencers and social teams across 10 platforms: **Instagram, TikTok, YouTube, X, LinkedIn, Facebook, Threads, Pinterest, Snapchat, and Reddit**.
 
 ---
 
-## Distribution & Container Releases
+## Distribution & GitHub Packages Releases
 
-Versioned self-hosted container images are configured for publishing to GitHub Packages (GHCR): `ghcr.io/abdulraheemnohri/pulsecraft`. Merging a verified commit to `main` publishes `latest`; tag a verified commit with `vX.Y.Z` to add a semantic release tag. See [GHCR release and installation](./docs/GITHUB_PACKAGES_RELEASE.md).
+PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulraheemnohri/pulsecraft`. Version tags (`vX.Y.Z`) trigger tests, production build, npm package publication, and a matching GitHub source release archive. **Docker/OCI images are not part of the release pipeline.** See [GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md).
 
 ## Documentation Index
 
