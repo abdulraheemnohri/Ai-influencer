@@ -18,7 +18,7 @@ Complete guide to installing, configuring, and self-hosting **PulseCraft — Inf
 ### `nvm` (macOS / Linux / WSL2)
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-nvm install 22
+nvm install 24
 nvm use 22
 ```
 
@@ -26,7 +26,7 @@ nvm use 22
 ```bash
 # macOS / Linux
 curl -fsSL https://fnm.vercel.app/install | bash
-fnm install 22 && fnm use 22
+fnm install 24 && fnm use 24
 
 # Windows (PowerShell)
 winget install Schniz.fnm
@@ -36,7 +36,7 @@ fnm install 22; fnm use 22
 ### `volta` (Cross-Platform Deterministic Toolchain)
 ```bash
 curl https://get.volta.sh | bash
-volta install node@22 npm@10
+volta install node@24.12.0 npm@10
 ```
 
 ---
@@ -56,7 +56,7 @@ npm install
 npm run dev          # Development server + WebSocket /ws/live on port 3000
 npm run lint         # ESLint verification
 npm run build        # Production Next.js build
-npm run start        # Production custom server (NODE_ENV=production node server.ts)
+npm run start        # Cross-platform production custom server + background scheduler
 ```
 
 ### Method B: `bun` (`bun.lock` Included in Repo)
@@ -66,7 +66,7 @@ bun install
 bun run dev          # Runs tsx server.ts on port 3000
 bun run lint
 bun run build
-NODE_ENV=production bunx tsx server.ts
+npm run start
 ```
 
 ### Method C: `pnpm`
@@ -110,8 +110,7 @@ npm run dev
 Production run on Windows PowerShell:
 ```powershell
 npm run build
-$env:NODE_ENV="production"
-npx tsx server.ts
+npm run start
 ```
 
 Optional LAN firewall allowance:
@@ -127,7 +126,7 @@ New-NetFirewallRule -DisplayName "PulseCraft Port 3000" -Direction Inbound -Prot
 ### macOS (Apple Silicon M1–M4 & Intel)
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install node@22 git
+brew install node@24 git
 
 git clone https://github.com/abdulraheemnohri/Ai-influencer.git
 cd Ai-influencer
@@ -136,7 +135,7 @@ nano .env.local
 
 npm install
 npm run build
-NODE_ENV=production npx tsx server.ts
+npm run start
 ```
 
 ### Linux (Ubuntu / Debian, Fedora / RHEL, Arch Linux)
@@ -184,58 +183,32 @@ Open Android Chrome at `http://localhost:3000`. The Android Material 3 bottom na
 
 ---
 
-## 5. Containerized Deployment (Docker & Docker Compose)
+## 5. GitHub Packages (npm) Distribution
 
-Create `Dockerfile` in the project root:
-```dockerfile
-FROM node:22-alpine AS base
-WORKDIR /app
+PulseCraft releases are published as the scoped npm package `@abdulraheemnohri/pulsecraft` in GitHub Packages. Docker/OCI images and GHCR publishing are not part of the project release.
 
-COPY package.json package-lock.json* bun.lock* ./
-RUN npm install --no-audit --no-fund
+For source-based installation, clone the repository and use the npm commands in Section 3. For package distribution, configure the owner scope:
 
-COPY . .
-RUN npm run build
-
-EXPOSE 3000
-ENV NODE_ENV=production
-ENV PORT=3000
-
-CMD ["npx", "tsx", "server.ts"]
+```ini
+@abdulraheemnohri:registry=https://npm.pkg.github.com
 ```
 
-Create `docker-compose.yml`:
-```yaml
-services:
-  pulsecraft:
-    build: .
-    container_name: pulsecraft-studio
-    ports:
-      - "3000:3000"
-    env_file:
-      - .env.local
-    restart: unless-stopped
-```
-
-Run:
-```bash
-docker compose up -d --build
-docker compose logs -f
-```
-
----
-
-## 6. GitHub Packages Container Image
-
-For the maintained multi-architecture image, use `ghcr.io/abdulraheemnohri/pulsecraft`. Copy `.env.example` to `.env.local`, configure your provider credentials locally, then run:
+Authenticate using a GitHub token with package read permission, then install:
 
 ```bash
-docker login ghcr.io
-docker compose -f docker-compose.ghcr.yml pull
-docker compose -f docker-compose.ghcr.yml up -d
+npm login --scope=@abdulraheemnohri --registry=https://npm.pkg.github.com
+npm install @abdulraheemnohri/pulsecraft
 ```
 
-The Compose file mounts a named volume at `/app/data` so queue, settings, and publish logs survive container replacement. Never bake `.env.local`, OAuth tokens, or browser profiles into the image.
+The package is the application source distribution, not a hosted service. It still needs Node.js 24.12+, environment configuration, a production build, and a long-running Node.js process. A GitHub Release source archive is also attached to each tagged release. See [GitHub Packages Release](./GITHUB_PACKAGES_RELEASE.md).
+
+## 6. Persistent Storage & Runtime Requirements
+
+- Use one long-running Node.js instance for the built-in background reminder worker.
+- Keep `PULSECRAFT_DATA_FILE` on writable persistent storage. The default is `data/scheduler-state.json` under the application directory.
+- Keep `.env.local`, OAuth credentials, provider keys, browser profiles, and data files outside public web assets and exclude them from source control.
+- Multi-instance or serverless deployments are not supported by the built-in JSON store/worker. A shared transactional database and leader coordination are required before running multiple replicas.
+- Back up the data file regularly. OAuth access/refresh tokens and connector secrets are intentionally not included in the JSON state file and must be reconnected after a process restart.
 
 ## 7. Production Process Managers & Reverse Proxies
 
@@ -243,7 +216,7 @@ The Compose file mounts a named volume at `/app/data` so queue, settings, and pu
 ```bash
 npm install -g pm2
 npm run build
-pm2 start "npx tsx server.ts" --name pulsecraft --env production
+pm2 start npm --name pulsecraft -- start
 pm2 save
 pm2 startup
 ```
@@ -262,7 +235,7 @@ WorkingDirectory=/home/ubuntu/Ai-influencer
 Environment=NODE_ENV=production
 Environment=PORT=3000
 EnvironmentFile=/home/ubuntu/Ai-influencer/.env.local
-ExecStart=/usr/bin/npx tsx server.ts
+ExecStart=/usr/bin/npm run start
 Restart=always
 RestartSec=5
 
@@ -306,7 +279,7 @@ studio.yourdomain.com {
 ## 7. Cloud Hosting Notes (Cloud Run, Railway, Fly.io)
 
 1. Set **Build Command**: `npm install && npm run build`
-2. Set **Start Command**: `NODE_ENV=production npx tsx server.ts`
+2. Set **Start Command**: `npm run start`
 3. Expose port `3000` (or bind `process.env.PORT` automatically supported by `server.ts`).
 4. Configure environment variables (`GEMINI_API_KEY`, `APP_URL=https://your-production-domain`, plus desired OAuth/AI secrets) in the platform's secret manager.
-5. Verify runtime health via `GET /api/health`.
+5. Mount persistent writable storage for `PULSECRAFT_DATA_FILE` and configure a single long-lived instance. Do not use serverless functions for the built-in background scheduler.\n6. Verify runtime health via `GET /api/health`.
