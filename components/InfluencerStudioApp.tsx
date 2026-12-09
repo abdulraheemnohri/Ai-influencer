@@ -73,7 +73,6 @@ const NOTES_STORAGE_KEY = 'pulsecraft_notes_v1';
 const COMMENTS_STORAGE_KEY = 'pulsecraft_comments_v1';
 const SCHEDULE_STORAGE_KEY = 'pulsecraft_schedule_v1';
 const VOICE_STORAGE_KEY = 'pulsecraft_voice_v1';
-const AUTH_STORAGE_KEY = 'pulsecraft_platform_auths_v1';
 const WORKFLOWS_STORAGE_KEY = 'pulsecraft_workflows_v1';
 const PROVIDER_STORAGE_KEY = 'pulsecraft_default_provider_v1';
 const THEME_STORAGE_KEY = 'pulsecraft_theme_v1';
