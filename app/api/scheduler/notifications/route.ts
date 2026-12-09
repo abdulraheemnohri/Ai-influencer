@@ -1,11 +1,15 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getServerProjectConfig, getServerQueue, updateServerQueuePost } from '@/lib/server-store';
 import { scheduledInstant } from '@/lib/scheduler-time';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function POST(req: NextRequest) {
+  const origin = req.headers.get('origin');
+  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
   try {
     const config = getServerProjectConfig();
     const now = Date.now();
