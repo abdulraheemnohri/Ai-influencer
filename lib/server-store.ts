@@ -132,7 +132,7 @@ export function getEffectivePlatformAuths(): PlatformAuthRecord[] {
 
   return policies.map((policy) => {
     const oauth = oauthSessions[policy.platform];
-    if (oauth?.hasAccessToken) {
+    if (oauth?.hasAccessToken && policy.status !== 'Revoked') {
       return {
         ...policy,
         status: 'Connected (OAuth)' as const,
@@ -143,7 +143,7 @@ export function getEffectivePlatformAuths(): PlatformAuthRecord[] {
     }
 
     const direct = directConnectors[policy.platform];
-    if (direct) {
+    if (direct && policy.status !== 'Revoked') {
       const status = direct.mode === 'webhook'
         ? 'Connected (Webhook)' as const
         : direct.mode === 'local_bridge'
