@@ -6,6 +6,7 @@ export interface RuntimeSettingStatus {
   tierOrRole: string;
   configured: boolean;
   statusLabel: string;
+  statusTone: 'success' | 'warning' | 'neutral';
 }
 
 /**
@@ -36,6 +37,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Admin bearer token; value never returned to browser',
       configured: adminTokenConfigured,
       statusLabel: adminTokenConfigured ? 'Configured · value hidden' : 'Missing · required for server mutations',
+      statusTone: adminTokenConfigured ? 'success' : 'warning',
     },
     {
       envVar: 'PULSECRAFT_SCHEDULER_WORKER_ENABLED',
@@ -43,6 +45,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Opt-in worker; enable on exactly one long-running server',
       configured: true,
       statusLabel: workerEnabled ? 'Enabled · single instance only' : 'Disabled · safe default',
+      statusTone: workerEnabled ? 'warning' : 'neutral',
     },
     {
       envVar: 'PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK',
@@ -50,6 +53,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Private LAN webhook exception; public targets still require HTTPS/443',
       configured: true,
       statusLabel: privateWebhookEnabled ? 'Enabled · private ranges only' : 'Disabled · public HTTPS only',
+      statusTone: privateWebhookEnabled ? 'warning' : 'success',
     },
     {
       envVar: 'PULSECRAFT_WS_MAX_CONNECTIONS',
@@ -57,6 +61,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Effective concurrent session ceiling',
       configured: true,
       statusLabel: `${maxConnections} simultaneous sessions (allowed range 1–32)`,
+      statusTone: 'neutral',
     },
     {
       envVar: 'PULSECRAFT_WS_ALLOWED_ORIGINS',
@@ -64,6 +69,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Additional trusted browser origins; values hidden',
       configured: true,
       statusLabel: allowedOriginsConfigured ? 'Additional origins configured · values hidden' : 'APP_URL allowlist only',
+      statusTone: 'neutral',
     },
     {
       envVar: 'PULSECRAFT_WS_ALLOW_NO_ORIGIN',
@@ -71,6 +77,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Trusted native clients without a browser Origin header',
       configured: true,
       statusLabel: noOriginEnabled ? 'Enabled · admin ticket still required' : 'Disabled · safe default',
+      statusTone: noOriginEnabled ? 'warning' : 'success',
     },
     {
       envVar: 'PULSECRAFT_BROWSER_AUTOMATION_ENABLED',
@@ -78,6 +85,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Playwright local-browser capability',
       configured: true,
       statusLabel: browserEnabled ? 'Enabled by environment · policy switch also required' : 'Disabled · safe default',
+      statusTone: browserEnabled ? 'warning' : 'neutral',
     },
     {
       envVar: 'PULSECRAFT_BROWSER_PROFILE_DIR',
@@ -85,6 +93,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Persistent browser profile location; path hidden',
       configured: true,
       statusLabel: customBrowserProfile ? 'Custom profile directory set · path hidden' : 'Default OS user profile location',
+      statusTone: 'neutral',
     },
     {
       envVar: 'PULSECRAFT_DATA_FILE',
@@ -92,6 +101,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Scheduler state file; filesystem path hidden',
       configured: true,
       statusLabel: customDataFile ? 'Custom state file configured · path hidden' : 'Default data/scheduler-state.json',
+      statusTone: 'neutral',
     },
     {
       envVar: 'LINKEDIN_API_VERSION',
@@ -99,6 +109,7 @@ export function getRuntimeSettingStatuses(
       tierOrRole: 'Versioned Marketing API request header',
       configured: true,
       statusLabel: `Effective version ${linkedinVersion}`,
+      statusTone: 'success',
     },
   ];
 }
