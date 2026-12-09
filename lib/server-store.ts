@@ -8,9 +8,9 @@ import {
   type PublishLogEntry,
   type ScheduledPost,
   type SocialPlatform,
-} from '@/lib/studio-types';
-import { readPersistedSchedulerState, writePersistedSchedulerState } from '@/lib/scheduler-persistence';
-import { DEFAULT_SERVER_CONTROL_CONFIG, type ServerControlConfig } from '@/lib/server-control';
+} from './studio-types';
+import { readPersistedSchedulerState, writePersistedSchedulerState } from './scheduler-persistence';
+import { DEFAULT_SERVER_CONTROL_CONFIG, type ServerControlConfig } from './server-control';
 
 export interface ServerOAuthSession {
   platform: SocialPlatform;
