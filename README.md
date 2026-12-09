@@ -17,7 +17,7 @@ PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulrahee
 | Document | Contents |
 | :--- | :--- |
 
-| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, npm package publishing, source archives, persistent storage, and package visibility |
+| **[Local AI & Ollama](./docs/LOCAL_AI.md)** | Install Ollama, manage local models, and route selected workflows to local inference |\n| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, npm package publishing, source archives, persistent storage, and package visibility |
 | **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
 | **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
 | **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
@@ -37,7 +37,7 @@ PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulrahee
   - **Peak Traffic Schedule Optimizer & Readiness Audit**: Scores slots against platform peak-traffic curves across timezones and cadences (`Prime`, `Balanced`, `High-Frequency`), audits live Platform Auth policies and daily rate caps, and supports live OAuth dispatch or manual publish confirmation.
   - **Same-Time Same-Platform Collision Flagging & Stagger Engine**: Visually flags any queued posts colliding at the same timestamp (or tighter than minimum platform spacing) and suggests conflict-free staggered peak slots with one-click or batch auto-staggering.
 - **Comments & Direct Messages Monitor**: Classifies incoming comments and private DMs for sentiment, tone, intent, urgency, and brand safety, and drafts voice-aligned replies.
-- **Workflows & Multi-Provider AI Router**: Chains triggers, Decision 1 readiness/safety gates, Platform Auth gates, and selectable AI providers (Google Gemini Free/Pro, OpenAI, Anthropic, Groq, OpenRouter, Mistral).
+- **Workflows & Hybrid AI Provider Router**: Chains triggers, Decision 1 readiness/safety gates, Platform Auth gates, and selectable cloud providers (Google Gemini, OpenAI, Anthropic, Groq, OpenRouter, Mistral) plus local Ollama inference. Local model downloads and inference are explicit; no silent cloud fallback.
 - **Research & Match, Visual Studio, Voice & Audio, Workspace Ops**: Live platform trend radar, Google Workspace sync (Calendar, Gmail, Sheets, Tasks, Forms, Keep), media generation/analysis, TTS, Lyria music, and Gemini Live `/ws/live`.
 
 ---
