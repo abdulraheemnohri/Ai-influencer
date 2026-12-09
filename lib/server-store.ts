@@ -11,6 +11,7 @@ import {
 } from './studio-types';
 import { readPersistedSchedulerState, writePersistedSchedulerState } from './scheduler-persistence';
 import { DEFAULT_SERVER_CONTROL_CONFIG, type ServerControlConfig } from './server-control';
+import { getLocalVaultValue, setLocalConfigValues } from './local-vault';
 
 export interface ServerOAuthSession {
   platform: SocialPlatform;
@@ -88,8 +89,24 @@ function getStore(): PulseCraftServerState {
       publishLogs: Array.isArray(persisted?.publishLogs) ? persisted.publishLogs : [],
       platformAuths: Array.isArray(persisted?.platformAuths) ? persisted.platformAuths : DEFAULT_PLATFORM_AUTHS.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined })),
       serverControl: { ...DEFAULT_SERVER_CONTROL_CONFIG, ...persisted?.serverControl },
-      oauthSessions: {},
-      directConnectors: {},
+      oauthSessions: (() => {
+        try {
+          const raw = getLocalVaultValue('PULSECRAFT_OAUTH_SESSIONS');
+          return raw ? JSON.parse(raw) as Partial<Record<SocialPlatform, ServerOAuthSession>> : {};
+        } catch {
+          console.error('[PulseCraft] Encrypted OAuth session restore failed.');
+          return {};
+        }
+      })(),
+      directConnectors: (() => {
+        try {
+          const raw = getLocalVaultValue('PULSECRAFT_DIRECT_CONNECTOR_SESSIONS');
+          return raw ? JSON.parse(raw) as Partial<Record<SocialPlatform, DirectConnectorSession>> : {};
+        } catch {
+          console.error('[PulseCraft] Encrypted direct connector restore failed.');
+          return {};
+        }
+      })(),
       projectConfig: persisted?.projectConfig && typeof persisted.projectConfig === 'object'
         ? { ...DEFAULT_PROJECT_CONFIG, ...persisted.projectConfig }
         : { ...DEFAULT_PROJECT_CONFIG },
@@ -335,11 +352,13 @@ export function appendPublishLogs(entries: PublishLogEntry[]): PublishLogEntry[]
 export function saveServerOAuthSession(session: ServerOAuthSession): void {
   const store = getStore();
   store.oauthSessions[session.platform] = session;
+  setLocalConfigValues({ PULSECRAFT_OAUTH_SESSIONS: JSON.stringify(store.oauthSessions) });
 }
 
 export function removeServerOAuthSession(platform: SocialPlatform): void {
   const store = getStore();
   delete store.oauthSessions[platform];
+  setLocalConfigValues({ PULSECRAFT_OAUTH_SESSIONS: JSON.stringify(store.oauthSessions) });
 }
 
 export function getServerOAuthSession(
@@ -374,11 +393,13 @@ export function saveDirectConnectorSession(
 ): void {
   const store = getStore();
   store.directConnectors[session.platform] = session;
+  setLocalConfigValues({ PULSECRAFT_DIRECT_CONNECTOR_SESSIONS: JSON.stringify(store.directConnectors) });
 }
 
 export function removeDirectConnectorSession(platform: SocialPlatform): void {
   const store = getStore();
   delete store.directConnectors[platform];
+  setLocalConfigValues({ PULSECRAFT_DIRECT_CONNECTOR_SESSIONS: JSON.stringify(store.directConnectors) });
 }
 
 export function getDirectConnectorSession(
