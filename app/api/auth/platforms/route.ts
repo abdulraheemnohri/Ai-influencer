@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import { timingSafeEqual } from 'node:crypto';
 import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
