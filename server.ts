@@ -33,7 +33,7 @@ const ALLOWED_VOICES = new Set(['Zephyr', 'Puck', 'Kore', 'Fenrir', 'Charon']);
 const ALLOWED_PLATFORMS = new Set(['Instagram', 'TikTok', 'YouTube', 'X', 'LinkedIn', 'Facebook', 'Threads', 'Pinterest', 'Snapchat', 'Reddit', 'All Social Platforms']);
 const LIVE_MAX_PAYLOAD_BYTES = 1024 * 1024;
 
-function getAllowedWebSocketOrigins(req: http.IncomingMessage): string[] {
+function getAllowedWebSocketOrigins(): string[] {
   const origins: string[] = [];
   if (process.env.APP_URL) origins.push(process.env.APP_URL);
   const extra = (process.env.PULSECRAFT_WS_ALLOWED_ORIGINS || '')
@@ -41,13 +41,7 @@ function getAllowedWebSocketOrigins(req: http.IncomingMessage): string[] {
     .map((value) => value.trim())
     .filter(Boolean);
   origins.push(...extra);
-
-  const forwardedProto = typeof req.headers['x-forwarded-proto'] === 'string'
-    ? req.headers['x-forwarded-proto'].split(',')[0].trim()
-    : '';
-  const isTls = Boolean((req.socket as typeof req.socket & { encrypted?: boolean }).encrypted);
-  const protocol = forwardedProto === 'https' || isTls ? 'https' : 'http';
-  if (req.headers.host) origins.push(`${protocol}://${req.headers.host}`);
+  // Never derive trusted browser origins from request Host or forwarded headers.
   return origins;
 }
 
@@ -83,7 +77,7 @@ app.prepare().then(() => {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
     const allowed = isAllowedWebSocketOrigin(
       origin,
-      getAllowedWebSocketOrigins(req),
+      getAllowedWebSocketOrigins(),
       process.env.PULSECRAFT_WS_ALLOW_NO_ORIGIN === 'true',
     );
     if (!allowed) {
