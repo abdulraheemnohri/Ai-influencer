@@ -188,6 +188,7 @@ export async function POST(req: NextRequest) {
 
     const logs: PublishLogEntry[] = [];
     const publishedIds = new Set<string>();
+    const awaitingManualIds = new Set<string>();
     const nowIso = new Date().toISOString();
 
     for (const post of targetPosts) {
@@ -419,23 +420,30 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      publishedIds.add(post.id);
-      dailyCounts.set(dayKey, currentDayCount + 1);
+      awaitingManualIds.add(post.id);
       logs.push({
         id: `pub-${crypto.randomUUID().slice(0, 8)}`,
         postId: post.id,
         platform: post.platform,
         title: post.title,
         mode: 'manual',
-        outcome: 'Published',
-        detail: `Marked Published by creator (${auth.accountHandle} · slot ${post.scheduledAt.replace('T', ' ')}).`,
+        outcome: 'Held for Approval',
+        detail: `Manual draft is ready for creator action (${auth.accountHandle} · slot ${post.scheduledAt.replace('T', ' ')}). Copy the draft, publish natively, then confirm in Publishing Center.`,
         timestamp: nowIso,
       });
     }
 
-    const updatedQueue = queue.map((p) =>
-      publishedIds.has(p.id) ? { ...p, status: 'Published' as const } : p
-    );
+    const updatedQueue = queue.map((p) => {
+      if (publishedIds.has(p.id)) return { ...p, status: 'Published' as const };
+      if (awaitingManualIds.has(p.id)) {
+        return {
+          ...p,
+          manualPublishState: 'awaiting_creator' as const,
+          manualPublishNotifiedAt: nowIso,
+        };
+      }
+      return p;
+    });
     setServerQueue(updatedQueue);
     appendPublishLogs(logs);
 
@@ -444,6 +452,7 @@ export async function POST(req: NextRequest) {
       runLogs: logs,
       logs: getPublishLogs(),
       publishedCount: publishedIds.size,
+      manualReadyCount: awaitingManualIds.size,
     });
   } catch (err) {
     return NextResponse.json(
