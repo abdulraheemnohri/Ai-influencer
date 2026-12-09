@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { ProjectControlConfig, PublishLogEntry, ScheduledPost } from '@/lib/studio-types';
+import type { PlatformAuthRecord, ProjectControlConfig, PublishLogEntry, ScheduledPost } from '@/lib/studio-types';
 
 export interface PersistedSchedulerState {
   queue?: ScheduledPost[];
   publishLogs?: PublishLogEntry[];
-  projectConfig?: ProjectControlConfig;
+  projectConfig?: ProjectControlConfig;\n  platformAuths?: PlatformAuthRecord[];
 }
 
 const dataFile = process.env.PULSECRAFT_DATA_FILE || join(process.cwd(), 'data', 'scheduler-state.json');
