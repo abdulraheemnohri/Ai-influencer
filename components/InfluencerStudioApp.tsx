@@ -233,7 +233,7 @@ export default function InfluencerStudioApp() {
       try {
         const [authRes, settingsRes] = await Promise.all([
           fetch('/api/auth/platforms', { headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }),
-          fetch('/api/settings'),
+          fetch('/api/settings', { headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }),
         ]);
 
         if (settingsRes.ok && active) {
