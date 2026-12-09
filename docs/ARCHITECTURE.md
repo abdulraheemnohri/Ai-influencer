@@ -65,8 +65,12 @@ Runs a **4-Stage Pipeline**:
 
 ### Scheduler persistence and notification worker
 
-The queue, publish audit logs, and project configuration are persisted to a local JSON state file through atomic temporary-file replacement (`lib/scheduler-persistence.ts`). Configure `PULSECRAFT_DATA_FILE` to select its location. OAuth access/refresh tokens and webhook credentials are deliberately excluded. The browser client polls `/api/scheduler/notifications` every 60 seconds while the Scheduler view is mounted; desktop alerts are opt-in and require browser permission. This is not a background worker and will not notify when the browser is closed.
+The queue, publish audit logs, project configuration, and server-owned policy are persisted to a local JSON state file through atomic temporary-file replacement (`lib/scheduler-persistence.ts`). Configure `PULSECRAFT_DATA_FILE` to select its location. OAuth access/refresh tokens and direct connector credentials are deliberately excluded. The custom `server.ts` runtime starts a process-local worker that checks every 30 seconds, promotes only due `Ready` posts into creator approval, and persists queue changes and audit entries together. It respects the configured workspace timezone, platform policy, daily caps, and server scheduler switches. The Scheduler UI continues to poll for state changes and optionally displays browser notifications.
+
+Worker telemetry is available in the authenticated Server Control Center: running state, interval, last tick, last successful tick, most recent error, and promotion counters. Metrics are process-local and reset after restart. The JSON store and worker are intended for one self-hosted Node.js instance; multi-instance deployments require shared transactional storage and leader coordination. The worker never submits content or marks a post Published.
 
 ### Creator-assisted browser
 
 The optional Playwright route opens platform URLs using a persistent local Chromium profile. It is disabled by default and only opens the site; it does not automate filling or final submission. Keep the profile outside the repository and run the server on the same desktop machine where the browser UI should appear.
+
+The `/ws/live` endpoint validates the request Origin against the configured application URL, the request origin, and optional `PULSECRAFT_WS_ALLOWED_ORIGINS`. Missing Origin is denied unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is explicitly set for a trusted non-browser client. The server caps WebSocket payloads at 1 MiB and concurrent live sessions using `PULSECRAFT_WS_MAX_CONNECTIONS`. Origin checking is a browser CSRF defense, not user authentication; keep the app behind its own access controls.
