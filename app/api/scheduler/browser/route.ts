@@ -93,3 +93,19 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  if (!isLocalRequest(req)) {
+    return NextResponse.json({ error: 'Browser assistance is restricted to same-origin localhost requests.' }, { status: 403 });
+  }
+  try {
+    await browserGlobal.__pulsecraftBrowserContext?.close();
+    delete browserGlobal.__pulsecraftBrowserContext;
+    return NextResponse.json({ success: true, status: 'closed' });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Unable to close assisted browser.' },
+      { status: 500 }
+    );
+  }
+}
