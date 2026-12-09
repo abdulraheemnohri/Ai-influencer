@@ -52,6 +52,8 @@ jobs:
           lib/server-control.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
+          components/SettingsPanel.tsx
+          components/ConfigurationDock.tsx
           tests/server-control.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
