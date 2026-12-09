@@ -145,3 +145,10 @@ The self-hosted server takes a per-post in-flight lock before dispatching a batc
 
 
 Webhook result handling is intentionally conservative: HTTP 3xx/4xx responses are recorded as rejected/failed and remain retryable without consuming daily quota. HTTP 5xx responses and 2xx responses without the explicit publication receipt remain in creator verification and are excluded from automatic retry because the receiver may have completed the external side effect. Requests have a 10-second absolute wall-clock deadline and a 64 KiB response limit; exceeding either aborts the request/socket.
+
+
+### Platform publishing capability metadata
+
+GET `/api/auth/platforms` includes `publishCapability` for every platform (`mode`, `label`, `automated`, `requiresMedia`, and `detail`). These fields describe adapters that are actually implemented; connected OAuth credentials do not imply an automated publish adapter. Only X, LinkedIn, and Threads currently have direct text adapters. Unsupported live dispatches are moved to creator approval so the draft remains actionable.
+
+LinkedIn publication uses the versioned `/rest/posts` endpoint and the `LINKEDIN_API_VERSION` setting (default `202611`); the legacy UGC Posts endpoint is no longer used by the live adapter.
