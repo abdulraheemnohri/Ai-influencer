@@ -143,7 +143,7 @@ export default function SchedulerPanel({
     let active = true;
     const checkDuePosts = async () => {
       try {
-        const response = await fetch('/api/scheduler/notifications', { cache: 'no-store' });
+        const response = await fetch('/api/scheduler/notifications', { method: 'POST', cache: 'no-store' });
         const data = await response.json();
         if (!response.ok || !active) return;
         if (Array.isArray(data.posts)) updateScheduledPostsRef.current(data.posts);
