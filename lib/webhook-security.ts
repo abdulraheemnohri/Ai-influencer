@@ -80,6 +80,13 @@ function normalizeHostname(url: URL): string {
   return url.hostname.replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '').toLowerCase();
 }
 
+export function isExplicitPrivateWebhookAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return allowedPrivateIpv4.check(address, 'ipv4');
+  if (family === 6) return allowedPrivateIpv6.check(address, 'ipv6');
+  return false;
+}
+
 export function isAllowedWebhookAddress(
   address: string,
   allowPrivateNetwork = false,
@@ -87,16 +94,12 @@ export function isAllowedWebhookAddress(
   const family = isIP(address);
   if (family === 4) {
     const isPublic = !blockedIpv4.check(address, 'ipv4');
-    const isAllowedPrivate = allowPrivateNetwork &&
-      allowedPrivateIpv4.check(address, 'ipv4');
-    return isPublic || isAllowedPrivate;
+    return isPublic || (allowPrivateNetwork && isExplicitPrivateWebhookAddress(address));
   }
   if (family === 6) {
     const isGlobal = globalIpv6.check(address, 'ipv6') &&
       !blockedIpv6.check(address, 'ipv6');
-    const isAllowedPrivate = allowPrivateNetwork &&
-      allowedPrivateIpv6.check(address, 'ipv6');
-    return isGlobal || isAllowedPrivate;
+    return isGlobal || (allowPrivateNetwork && isExplicitPrivateWebhookAddress(address));
   }
   return false;
 }
@@ -172,6 +175,14 @@ async function resolveWebhookTarget(rawUrl: string): Promise<ResolvedWebhookTarg
     throw new WebhookValidationError('Webhook hostname resolves to a private, loopback, link-local, or reserved address and was blocked.');
   }
 
+  const needsPrivateTransport = url.protocol !== 'https:' || Boolean(url.port && url.port !== '443');
+  if (
+    needsPrivateTransport &&
+    (!allowPrivateNetwork || !records.every((record) => isExplicitPrivateWebhookAddress(record.address)))
+  ) {
+    throw new WebhookValidationError('HTTP and non-standard ports are allowed only for explicitly enabled private/LAN webhook destinations. Public targets must use HTTPS port 443.');
+  }
+
   const selected = records[0];
   return {
     url,
@@ -238,11 +249,12 @@ export async function postWebhookJson(
       let received = 0;
       response.on('data', (chunk: Buffer | string) => {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        if (received < responseLimit) {
-          const keep = buffer.subarray(0, Math.max(0, responseLimit - received));
-          if (keep.length) chunks.push(keep);
-        }
         received += buffer.length;
+        if (received > responseLimit) {
+          response.destroy(new Error('Webhook response exceeded the configured size limit.'));
+          return;
+        }
+        chunks.push(buffer);
       });
       response.on('end', () => {
         const body = Buffer.concat(chunks).toString('utf8');
@@ -264,9 +276,14 @@ export async function postWebhookJson(
         }, onResponse)
       : httpRequest(requestOptions, onResponse);
 
+    const absoluteTimeout = setTimeout(() => {
+      req.destroy(new Error('Webhook request exceeded the total time limit.'));
+    }, timeoutMs);
+    absoluteTimeout.unref?.();
     req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error('Webhook request timed out.'));
+      req.destroy(new Error('Webhook request timed out while waiting for activity.'));
     });
+    req.on('close', () => clearTimeout(absoluteTimeout));
     req.on('error', reject);
     req.end(serialized);
   });
