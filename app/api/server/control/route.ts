@@ -4,6 +4,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { existsSync, accessSync, constants } from 'node:fs';
 import { getPublishLogs, getServerControlConfig, getServerQueue, setServerControlConfig } from '@/lib/server-store';
 import { sanitizeServerControlConfig } from '@/lib/server-control';
+import { getSchedulerWorkerStatus } from '@/lib/scheduler-worker';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,6 +39,7 @@ function snapshot() {
     platform: process.platform,
     serverTime: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime()),
+    schedulerWorker: getSchedulerWorkerStatus(),
     memory: { rss: memory.rss, heapUsed: memory.heapUsed, heapTotal: memory.heapTotal },
     storage: {
       configured: Boolean(process.env.PULSECRAFT_DATA_FILE),
