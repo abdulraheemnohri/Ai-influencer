@@ -8,7 +8,7 @@ export function validateLocalModelName(value: unknown): string | null {
     model.length > 128 ||
     model.startsWith('/') ||
     model.includes('..') ||
-    !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(model)
+    !/^(?:[a-zA-Z0-9._-]+\\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[a-zA-Z0-9][a-zA-Z0-9._-]*)?$/.test(model)
   ) return null;
   return model;
 }
