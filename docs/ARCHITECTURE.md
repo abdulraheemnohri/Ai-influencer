@@ -15,7 +15,7 @@ Browser / Android Chrome / Tablet / Desktop (1440px+)
    │                      ├── /api/auth/*        (OAuth 2.0 + PKCE + Secret Status Inspector)
    │                      ├── /api/workflows/*   (Multi-Step Automation Pipeline Runner)
    │                      ├── /api/workspace/*   (Google Workspace 1P Integrations)
-   │                      └── /api/health        (Runtime, Queue, Auth & Key Diagnostics)
+   │                      ├── /api/live/ticket   (Admin-authorized, one-time WebSocket ticket)\n│                      └── /api/health        (Runtime, Queue, Auth & Key Diagnostics)
    └── WebSocket ───▶ server.ts /ws/live ─────▶ Gemini Live Bidirectional Audio Session
 ```
 
@@ -74,3 +74,8 @@ Worker telemetry is available in the authenticated Server Control Center: runnin
 The optional Playwright route opens platform URLs using a persistent local Chromium profile. It is disabled by default and only opens the site; it does not automate filling or final submission. Keep the profile outside the repository and run the server on the same desktop machine where the browser UI should appear.
 
 The `/ws/live` endpoint validates the request Origin against the configured `APP_URL` and optional `PULSECRAFT_WS_ALLOWED_ORIGINS`; it never trusts request `Host` or forwarded headers. Missing Origin is denied unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is explicitly set for a trusted non-browser client. The server caps WebSocket payloads at 1 MiB and concurrent live sessions using `PULSECRAFT_WS_MAX_CONNECTIONS`. Origin checking is a browser CSRF defense, not user authentication; keep the app behind its own access controls.
+
+
+### Live voice authentication boundary
+
+The browser cannot set custom WebSocket Authorization headers, so it obtains a random 256-bit single-use ticket from `POST /api/live/ticket`. That REST endpoint requires the server admin bearer token and a same-origin request (or an explicitly enabled no-Origin native client). Tickets expire after 60 seconds, are held in process memory, and are synchronously consumed exactly once during `/ws/live` upgrade. An Origin allowlist by itself is not treated as authentication. On client disconnect while Gemini is still connecting, the upstream session is closed after establishment to avoid orphaned billable sessions.
