@@ -139,6 +139,7 @@ The first implementation now includes:
 - `POST /api/scheduler/manual`: body `{ postId, action: 'opened' | 'confirm' | 'skip' }`.
 - `GET /api/scheduler/browser`: feature-flag and Playwright availability status.
 - `POST /api/scheduler/browser`: body `{ platform }`; open the platform page in the local persistent browser.
+- `DELETE /api/scheduler/browser`: close the local persistent browser session.
 
 ### Operational limitations
 
