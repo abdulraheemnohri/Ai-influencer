@@ -67,6 +67,7 @@ function snapshot() {
       port: process.env.PORT || '3000',
       customDataFile: Boolean(process.env.PULSECRAFT_DATA_FILE),
       browserFlag: envEnabled,
+      adminTokenConfigured: Boolean(process.env.PULSECRAFT_ADMIN_TOKEN),
     },
   };
 }
