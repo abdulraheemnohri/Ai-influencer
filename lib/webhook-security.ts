@@ -25,8 +25,23 @@ for (const [subnet, prefix] of [
   blockedIpv4.addSubnet(subnet, prefix, 'ipv4');
 }
 
+const allowedPrivateIpv4 = new BlockList();
+for (const [subnet, prefix] of [
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+] as const) {
+  allowedPrivateIpv4.addSubnet(subnet, prefix, 'ipv4');
+}
+
 const globalIpv6 = new BlockList();
 globalIpv6.addSubnet('2000::', 3, 'ipv6');
+
+const allowedPrivateIpv6 = new BlockList();
+allowedPrivateIpv6.addSubnet('::1', 128, 'ipv6');
+allowedPrivateIpv6.addSubnet('fc00::', 7, 'ipv6');
 
 const blockedIpv6 = new BlockList();
 for (const [subnet, prefix] of [
@@ -69,12 +84,19 @@ export function isAllowedWebhookAddress(
   address: string,
   allowPrivateNetwork = false,
 ): boolean {
-  if (allowPrivateNetwork) return isIP(address) !== 0;
   const family = isIP(address);
-  if (family === 4) return !blockedIpv4.check(address, 'ipv4');
+  if (family === 4) {
+    const isPublic = !blockedIpv4.check(address, 'ipv4');
+    const isAllowedPrivate = allowPrivateNetwork &&
+      allowedPrivateIpv4.check(address, 'ipv4');
+    return isPublic || isAllowedPrivate;
+  }
   if (family === 6) {
-    return globalIpv6.check(address, 'ipv6') &&
+    const isGlobal = globalIpv6.check(address, 'ipv6') &&
       !blockedIpv6.check(address, 'ipv6');
+    const isAllowedPrivate = allowPrivateNetwork &&
+      allowedPrivateIpv6.check(address, 'ipv6');
+    return isGlobal || isAllowedPrivate;
   }
   return false;
 }
