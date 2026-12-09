@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   Sparkles,
@@ -120,6 +120,9 @@ export default function SchedulerPanel({
   >(null);
   const [publishLogs, setPublishLogs] = useState<PublishLogEntry[]>([]);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  const [browserBusyPlatform, setBrowserBusyPlatform] = useState<SocialPlatform | null>(null);
+  const [browserStatus, setBrowserStatus] = useState('checking');
+  const [notificationPermission, setNotificationPermission] = useState('default');
 
   // Quick Custom Post Composer
   const [showCustomForm, setShowCustomForm] = useState(false);
@@ -128,6 +131,59 @@ export default function SchedulerPanel({
   const [customContent, setCustomContent] = useState('');
   const [customHashtags, setCustomHashtags] = useState('#CreatorWorkflow');
   const [customDateTime, setCustomDateTime] = useState('2026-12-12T10:00');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('Notification' in window) setNotificationPermission(Notification.permission);
+    let active = true;
+    const checkDuePosts = async () => {
+      try {
+        const response = await fetch('/api/scheduler/notifications', { cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok || !active) return;
+        if (Array.isArray(data.posts)) onUpdateScheduledPosts(data.posts);
+        if (data.dueCount > 0) {
+          setPublishNotice(`${data.dueCount} scheduled post(s) are ready for manual publishing.`);
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('PulseCraft: posts ready', {
+              body: `${data.dueCount} scheduled post(s) are waiting for your review.`,
+              tag: 'pulsecraft-due-posts',
+            });
+          }
+        }
+      } catch {
+        // Polling is best-effort; the queue remains usable when offline.
+      }
+    };
+    const checkBrowser = async () => {
+      try {
+        const response = await fetch('/api/scheduler/browser', { cache: 'no-store' });
+        const data = await response.json();
+        if (active) setBrowserStatus(data.status || 'unavailable');
+      } catch {
+        if (active) setBrowserStatus('unavailable');
+      }
+    };
+    void checkDuePosts();
+    void checkBrowser();
+    const interval = window.setInterval(checkDuePosts, 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [onUpdateScheduledPosts]);
+
+  const requestNotificationPermission = async () => {
+    if (!('Notification' in window)) {
+      setPublishNotice('This browser does not support desktop notifications.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setNotificationPermission(permission);
+    setPublishNotice(permission === 'granted'
+      ? 'Desktop notifications enabled.'
+      : 'Desktop notifications were not enabled. In-app reminders will remain available.');
+  };
 
   const togglePlatform = (p: SocialPlatform) => {
     setSelectedPlatforms((prev) =>
@@ -331,6 +387,26 @@ export default function SchedulerPanel({
       setPublishNotice(data.message || 'Manual publishing state updated.');
     } catch (err) {
       setPublishNotice(err instanceof Error ? err.message : 'Manual publishing action failed.');
+    }
+  };
+
+  const handleOpenAssistedBrowser = async (platformToOpen: SocialPlatform) => {
+    setBrowserBusyPlatform(platformToOpen);
+    try {
+      const response = await fetch('/api/scheduler/browser', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: platformToOpen }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Assisted browser could not be opened.');
+      setPublishNotice(data.message || `${platformToOpen} opened in assisted browser.`);
+      const post = scheduledPosts.find((item) => item.platform === platformToOpen && (item.manualPublishState === 'awaiting_creator' || item.manualPublishState === 'opened'));
+      if (post) await handleManualAction(post.id, 'opened');
+    } catch (err) {
+      setPublishNotice(err instanceof Error ? err.message : 'Assisted browser could not be opened.');
+    } finally {
+      setBrowserBusyPlatform(null);
     }
   };
 
@@ -1776,6 +1852,19 @@ export default function SchedulerPanel({
           )}
         </div>
 
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-3">
+          <div>
+            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">Publishing reminders & browser assistance</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Due posts are checked every minute while this screen is open. Browser mode is optional and local-only.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void requestNotificationPermission()} className="rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800">
+              {notificationPermission === 'granted' ? 'Desktop Alerts On' : 'Enable Desktop Alerts'}
+            </button>
+            <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300">Browser: {browserStatus}</span>
+          </div>
+        </div>
+
         {/* Creator-controlled Manual Publishing Center */}
         {scheduledPosts.some((post) => post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened') && (
           <section className="mt-5 rounded-xl border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/50 dark:bg-indigo-500/5 p-4 space-y-3">
@@ -1806,6 +1895,9 @@ export default function SchedulerPanel({
                     </button>
                     <button type="button" onClick={() => { window.open(platformComposerUrls[post.platform], '_blank', 'noopener,noreferrer'); void handleManualAction(post.id, 'opened'); }} className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50 dark:bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100">
                       <ExternalLink className="h-3.5 w-3.5" /> Open {post.platform}
+                    </button>
+                    <button type="button" disabled={browserBusyPlatform !== null || browserStatus !== 'ready' && browserStatus !== 'running'} onClick={() => void handleOpenAssistedBrowser(post.platform)} className="inline-flex items-center gap-1.5 rounded-md border border-violet-200 dark:border-violet-500/40 px-3 py-1.5 text-xs font-medium text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/10 disabled:opacity-40">
+                      <ExternalLink className="h-3.5 w-3.5" /> {browserBusyPlatform === post.platform ? 'Opening…' : 'Assisted Browser'}
                     </button>
                     <button type="button" onClick={() => void handleManualAction(post.id, 'confirm')} className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
                       <CheckCircle2 className="h-3.5 w-3.5" /> I Published This
