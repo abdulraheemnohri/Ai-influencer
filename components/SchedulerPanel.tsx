@@ -82,7 +82,7 @@ export default function SchedulerPanel({
   onJumpToWorkspace,
   onJumpToAuth,
 }: SchedulerPanelProps) {
-  const adminAuthHeaders = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
+  const adminAuthHeaders = useMemo(() => adminToken ? { Authorization: `Bearer ${adminToken}` } : {}, [adminToken]);
   const [selectedPlatforms, setSelectedPlatforms] = useState<SocialPlatform[]>([
     'X',
     'Instagram',
@@ -140,7 +140,7 @@ export default function SchedulerPanel({
 
   useEffect(() => {
     updateScheduledPostsRef.current = onUpdateScheduledPosts;
-  }, [onUpdateScheduledPosts, adminToken]);
+  }, [onUpdateScheduledPosts, adminAuthHeaders]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
