@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { optimizeAndAuditSchedule } from '@/lib/schedule-engine';
 import {
+  getServerControlConfig,
+  getServerPlatformAuths,
   getServerProjectConfig,
   getServerQueue,
   setServerQueue,
@@ -35,7 +37,14 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const origin = req.headers.get('origin');
+  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
   try {
+    if (!getServerControlConfig().schedulerEnabled) {
+      return NextResponse.json({ error: 'Server scheduler is disabled in Server Control Center.' }, { status: 423 });
+    }
     const projectConfig = getServerProjectConfig();
     const body = (await req.json()) as {
       posts?: ScheduledPost[];
@@ -46,7 +55,8 @@ export async function POST(req: NextRequest) {
       applyToQueue?: boolean;
     };
 
-    const queue = Array.isArray(body.posts) ? body.posts : getServerQueue();
+    // Optimization uses server-owned queue and platform policy only.
+    const queue = getServerQueue();
     const timezone = body.timezone?.trim() || projectConfig.timezone;
     const cadence: SchedulerCadence =
       body.cadence === 'prime' ||
@@ -57,7 +67,7 @@ export async function POST(req: NextRequest) {
 
     const optimization = optimizeAndAuditSchedule({
       posts: queue,
-      platformAuths: body.platformAuths,
+      platformAuths: getServerPlatformAuths(),
       timezone,
       cadence,
       startDate: body.startDate,
