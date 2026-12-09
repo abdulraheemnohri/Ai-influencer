@@ -383,6 +383,20 @@ export async function POST(req: NextRequest) {
               dispatchedAt: nowIso,
             });
 
+            if (!hookRes.ok && hookRes.status < 500) {
+              logs.push({
+                id: 'pub-' + crypto.randomUUID().slice(0, 8),
+                postId: post.id,
+                platform: post.platform,
+                title: post.title,
+                mode,
+                outcome: 'Failed',
+                detail: 'Webhook endpoint rejected the request with HTTP ' + hookRes.status + '. The request was not accepted for publication; correct the receiver/configuration and retry.',
+                timestamp: nowIso,
+              });
+              continue;
+            }
+
             if (hasVerifiedWebhookPublication(hookRes)) {
               const receipt = JSON.parse(hookRes.body) as { platformPostId: string };
               publishedIds.add(post.id);
@@ -400,7 +414,8 @@ export async function POST(req: NextRequest) {
               continue;
             }
 
-            // 2xx only proves the webhook accepted the job, not that the social platform published it.
+            // 2xx without a receipt, and any 5xx response, may indicate the
+            // receiver performed the action but failed to confirm it. Do not retry.
             awaitingManualIds.add(post.id);
             dailyCounts.set(dayKey, currentDayCount + 1);
             logs.push({
@@ -410,7 +425,7 @@ export async function POST(req: NextRequest) {
               title: post.title,
               mode,
               outcome: 'Held for Approval',
-              detail: 'Webhook accepted the request (HTTP ' + hookRes.status + ') but returned no verified publication receipt. Check the destination platform, then confirm or skip this draft in Publishing Center. Automatic retry is held to prevent duplicates.',
+              detail: 'Webhook returned HTTP ' + hookRes.status + ' without a verified publication receipt. Check the destination platform, then confirm or skip this draft in Publishing Center. Automatic retry is held to prevent duplicates.',
               timestamp: nowIso,
             });
             continue;
