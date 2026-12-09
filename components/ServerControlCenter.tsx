@@ -19,6 +19,8 @@ interface ServerSnapshot {
   browser: { envEnabled: boolean; requested: boolean; effective: boolean; status: string };
   queue: { total: number; ready: number; queued: number; published: number };
   logs: number;
+  recentLogs?: Array<{ id: string; platform: string; title: string; outcome: string; detail: string; timestamp: string }>;
+  environment?: { nodeEnv: string; port: string; customDataFile: boolean; browserFlag: boolean };
   config: ServerControlConfig;
 }
 
@@ -56,12 +58,13 @@ export default function ServerControlCenter() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [adminToken, setAdminToken] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/server/control', { cache: 'no-store' });
+      const response = await fetch('/api/server/control', { cache: 'no-store', headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined });
       const data = await response.json() as ServerSnapshot & { error?: string };
       if (!response.ok) throw new Error(data.error || 'Unable to read server configuration.');
       setSnapshot(data);
@@ -71,7 +74,7 @@ export default function ServerControlCenter() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [adminToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,7 +106,7 @@ export default function ServerControlCenter() {
     try {
       const response = await fetch('/api/server/control', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(adminToken ? { Authorization: `Bearer ${adminToken}` } : {}) },
         body: JSON.stringify(draft),
       });
       const data = await response.json() as ServerSnapshot & { error?: string };
@@ -144,6 +147,15 @@ export default function ServerControlCenter() {
       {error && <div role="alert" className="flex gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200"><AlertTriangle className="h-4 w-4 shrink-0" />{error}</div>}
       {notice && <div role="status" className="flex gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200"><CheckCircle2 className="h-4 w-4 shrink-0" />{notice}</div>}
 
+      <section className={panel}>
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Remote server access token <span className="font-normal text-slate-500">(optional)</span></label>
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <input type="password" autoComplete="off" value={adminToken} onChange={(event) => setAdminToken(event.target.value)} placeholder="Enter PULSECRAFT_ADMIN_TOKEN for remote control" className={field + ' min-w-0 flex-1'} />
+          <button type="button" onClick={() => void load()} disabled={loading} className="min-h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Connect / Refresh</button>
+        </div>
+        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Token stays in this component's memory only; it is not written to localStorage or returned by the server. Localhost users can leave it blank.</p>
+      </section>
+
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: 'Queue items', value: snapshot?.queue.total ?? '—', icon: Workflow },
@@ -164,6 +176,11 @@ export default function ServerControlCenter() {
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Server clock</p><p className="mt-1 truncate font-semibold text-xs">{snapshot?.serverTime ? new Date(snapshot.serverTime).toLocaleString() : '—'}</p></div>
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">Storage</p><p className="mt-1 truncate font-semibold text-xs">{snapshot?.storage.pathLabel || '—'}</p><p className="text-[11px] text-slate-500">{snapshot?.storage.writable === true ? 'Writable' : snapshot?.storage.writable === false ? 'Not writable' : 'Not checked'}</p></div>
         </div>
+      </section>
+
+      <section className={panel}>
+        <div className="mb-4 flex items-center gap-2"><Activity className="h-4 w-4 text-indigo-500" /><div><h4 className="text-sm font-bold text-slate-900 dark:text-white">Recent server activity</h4><p className="text-xs text-slate-500 dark:text-slate-400">Latest publishing outcomes from the server audit log.</p></div></div>
+        {snapshot?.recentLogs?.length ? <div className="space-y-2">{snapshot.recentLogs.map((entry) => <div key={entry.id} className="rounded-xl border border-slate-200/80 p-3 dark:border-slate-800"><div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-800 dark:text-slate-100">{entry.platform} · {entry.title}</strong><span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">{entry.outcome}</span></div><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{entry.detail}</p><p className="mt-1 text-[10px] text-slate-400">{new Date(entry.timestamp).toLocaleString()}</p></div>)}</div> : <p className="text-xs text-slate-500">No publish activity recorded yet.</p>}
       </section>
 
       <section className={panel}>
