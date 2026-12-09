@@ -21,7 +21,10 @@ export async function POST(req: NextRequest) {
     sameOrigin = process.env.PULSECRAFT_WS_ALLOW_NO_ORIGIN === 'true';
   } else {
     try {
-      sameOrigin = new URL(origin).origin === req.nextUrl.origin;
+      const configuredOrigin = process.env.APP_URL
+        ? new URL(process.env.APP_URL).origin
+        : req.nextUrl.origin;
+      sameOrigin = new URL(origin).origin === configuredOrigin;
     } catch {
       sameOrigin = false;
     }
