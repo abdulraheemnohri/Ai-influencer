@@ -125,6 +125,44 @@ export function setServerPlatformAuths(next: PlatformAuthRecord[]): PlatformAuth
   return getServerPlatformAuths();
 }
 
+export function getEffectivePlatformAuths(): PlatformAuthRecord[] {
+  const policies = getServerPlatformAuths();
+  const oauthSessions = listSanitizedOAuthSessions();
+  const directConnectors = listSanitizedDirectConnectors();
+
+  return policies.map((policy) => {
+    const oauth = oauthSessions[policy.platform];
+    if (oauth?.hasAccessToken) {
+      return {
+        ...policy,
+        status: 'Connected (OAuth)' as const,
+        accountHandle: oauth.accountHandle || policy.accountHandle,
+        scopes: [...oauth.scopes],
+        lastVerifiedAt: oauth.connectedAt,
+      };
+    }
+
+    const direct = directConnectors[policy.platform];
+    if (direct) {
+      const status = direct.mode === 'webhook'
+        ? 'Connected (Webhook)' as const
+        : direct.mode === 'local_bridge'
+          ? 'Connected (Local Bridge)' as const
+          : 'Connected (Direct)' as const;
+      return {
+        ...policy,
+        status,
+        connectorMode: direct.mode,
+        accountHandle: direct.accountHandle || policy.accountHandle,
+        webhookUrl: direct.webhookUrl,
+        lastVerifiedAt: direct.connectedAt,
+      };
+    }
+
+    return policy;
+  });
+}
+
 export function getServerProjectConfig(): ProjectControlConfig {
   return { ...getStore().projectConfig };
 }
