@@ -114,3 +114,8 @@ The live voice WebSocket validates browser origins against `APP_URL` and the exp
 Optional local browser assistance is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop machine. The creator signs in and completes the final post submission.
 
 Run `npm test` for scheduler time, worker policy, WebSocket origin, platform policy, and server-control tests. `npm run smoke` starts the production custom server and verifies its health and authenticated control endpoints. GitHub Actions runs tests, TypeScript, lint, production build, and the server smoke test on pull requests.
+
+
+### Live voice session authentication
+
+Live voice and transcription sessions require a server admin token. The Voice & Audio panel requests a short-lived, single-use ticket from `POST /api/live/ticket`; the server consumes it during the WebSocket handshake. Tickets expire after 60 seconds and cannot be replayed. Configure the same `PULSECRAFT_ADMIN_TOKEN` used by Server Control Center, enter it in Server Control or Platform Connectors, then start a live session. Origin validation, connection limits, and payload limits still apply.
