@@ -291,3 +291,8 @@ studio.yourdomain.com {
 By default, direct webhook connectors accept HTTPS on port 443 only and reject DNS results pointing at private, loopback, link-local, carrier-NAT, multicast, reserved, or documentation networks. Dispatch uses a pinned resolved address and never follows redirects. A webhook must return JSON `{"published":true,"platformPostId":"..."}` to establish a Published outcome; generic 2xx responses and uncertain network results go to creator confirmation without automatic retry.
 
 Set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` only when connecting to a trusted private/LAN webhook. This intentionally permits local/private destinations, HTTP, and custom ports, so it increases the server's network exposure.
+
+
+### Live voice security
+
+Set `PULSECRAFT_ADMIN_TOKEN` to a long random secret. Enter it through Server Control or Platform Connectors before starting live voice/transcription. The UI obtains a 60-second single-use ticket for each session; do not pass the admin token in the WebSocket URL. Native clients without an Origin header may request a ticket only when `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true`, and must still send the admin bearer token.
