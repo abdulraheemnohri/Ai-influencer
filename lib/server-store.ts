@@ -10,6 +10,7 @@ import {
   type SocialPlatform,
 } from '@/lib/studio-types';
 import { readPersistedSchedulerState, writePersistedSchedulerState } from '@/lib/scheduler-persistence';
+import { DEFAULT_SERVER_CONTROL_CONFIG, type ServerControlConfig } from '@/lib/server-control';
 
 export interface ServerOAuthSession {
   platform: SocialPlatform;
@@ -61,6 +62,7 @@ interface PulseCraftServerState {
   directConnectors: Partial<Record<SocialPlatform, DirectConnectorSession>>;
   projectConfig: ProjectControlConfig;
   platformAuths: PlatformAuthRecord[];
+  serverControl: ServerControlConfig;
 }
 
 const globalForStore = globalThis as unknown as {
@@ -74,6 +76,7 @@ function persistStore(store: PulseCraftServerState): void {
     publishLogs: store.publishLogs,
     projectConfig: store.projectConfig,
     platformAuths: store.platformAuths,
+    serverControl: store.serverControl,
   });
 }
 
@@ -84,6 +87,7 @@ function getStore(): PulseCraftServerState {
       queue: Array.isArray(persisted?.queue) ? persisted.queue : [...DEFAULT_SCHEDULED_POSTS],
       publishLogs: Array.isArray(persisted?.publishLogs) ? persisted.publishLogs : [],
       platformAuths: Array.isArray(persisted?.platformAuths) ? persisted.platformAuths : DEFAULT_PLATFORM_AUTHS.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined })),
+      serverControl: { ...DEFAULT_SERVER_CONTROL_CONFIG, ...persisted?.serverControl },
       oauthSessions: {},
       directConnectors: {},
       projectConfig: persisted?.projectConfig && typeof persisted.projectConfig === 'object'
@@ -95,6 +99,17 @@ function getStore(): PulseCraftServerState {
     globalForStore.__pulsecraftServerStore.directConnectors = {};
   }
   return globalForStore.__pulsecraftServerStore;
+}
+
+export function getServerControlConfig(): ServerControlConfig {
+  return { ...getStore().serverControl };
+}
+
+export function setServerControlConfig(config: ServerControlConfig): ServerControlConfig {
+  const store = getStore();
+  store.serverControl = { ...config };
+  persistStore(store);
+  return { ...store.serverControl };
 }
 
 export function getServerPlatformAuths(): PlatformAuthRecord[] {
@@ -147,7 +162,8 @@ export function addToServerQueue(items: ScheduledPost[]): ScheduledPost[] {
   const store = getStore();
   const existingIds = new Set(store.queue.map((p) => p.id));
   const fresh = items.filter((item) => !existingIds.has(item.id));
-  store.queue = [...fresh, ...store.queue];
+  const maxItems = store.serverControl.maxQueueItems;
+  store.queue = [...fresh, ...store.queue].slice(0, maxItems);
   persistStore(store);
   return [...store.queue];
 }
@@ -177,7 +193,7 @@ export function getPublishLogs(): PublishLogEntry[] {
 
 export function appendPublishLogs(entries: PublishLogEntry[]): PublishLogEntry[] {
   const store = getStore();
-  store.publishLogs = [...entries, ...store.publishLogs].slice(0, 50);
+  store.publishLogs = [...entries, ...store.publishLogs].slice(0, store.serverControl.publishLogRetention);
   persistStore(store);
   return [...store.publishLogs];
 }
