@@ -4,6 +4,7 @@ import next from 'next';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { startSchedulerWorker } from './lib/scheduler-worker';
 import { isAllowedWebSocketOrigin } from './lib/ws-security';
+import { consumeLiveTicket } from './lib/live-tickets';
 import {
   GoogleGenAI,
   Modality,
@@ -88,6 +89,15 @@ app.prepare().then(() => {
 
     if (wss.clients.size >= getLiveConnectionLimit()) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const ticket = typeof parsedUrl.query.ticket === 'string'
+      ? parsedUrl.query.ticket
+      : undefined;
+    if (!consumeLiveTicket(ticket)) {
+      socket.write('HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n');
       socket.destroy();
       return;
     }
