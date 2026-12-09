@@ -214,7 +214,7 @@ export function promoteDueQueuePostsToCreatorApproval(
   if (eligible.length === 0) return 0;
 
   const eligibleIds = new Set(eligible.map((post) => post.id));
-  store.queue = store.queue.map((post) =>
+  const nextQueue = store.queue.map((post) =>
     eligibleIds.has(post.id)
       ? {
           ...post,
@@ -234,13 +234,23 @@ export function promoteDueQueuePostsToCreatorApproval(
     detail: 'Background scheduler marked this Ready post for creator-confirmed publishing. No platform submission was performed.',
     timestamp: notifiedAt,
   }));
-  store.publishLogs = [...logs, ...store.publishLogs].slice(
+  const nextLogs = [...logs, ...store.publishLogs].slice(
     0,
     store.serverControl.publishLogRetention
   );
 
-  // Queue state and audit rows must never be persisted separately.
-  persistStore(store);
+  // Persist the complete next snapshot before changing the in-memory state.
+  // If the write fails, the next worker tick will still see these posts as
+  // Ready and can safely retry without losing their audit entries.
+  writePersistedSchedulerState({
+    queue: nextQueue,
+    publishLogs: nextLogs,
+    projectConfig: store.projectConfig,
+    platformAuths: store.platformAuths,
+    serverControl: store.serverControl,
+  });
+  store.queue = nextQueue;
+  store.publishLogs = nextLogs;
   return eligible.length;
 }
 
