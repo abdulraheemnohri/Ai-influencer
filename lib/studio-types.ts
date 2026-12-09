@@ -437,12 +437,13 @@ export type AiProviderId =
   | 'anthropic'
   | 'groq'
   | 'openrouter'
-  | 'mistral';
+  | 'mistral'
+  | 'ollama-local';
 
 export interface AiProviderInfo {
   id: AiProviderId;
   name: string;
-  tier: 'Free Tier' | 'BYO Server Secret' | 'Paid Key';
+  tier: 'Free Tier' | 'BYO Server Secret' | 'Paid Key' | 'Local Runtime';
   envVar: string;
   configured: boolean;
   defaultModel: string;
