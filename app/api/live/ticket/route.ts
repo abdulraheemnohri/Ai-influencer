@@ -15,10 +15,16 @@ export async function POST(req: NextRequest) {
 
   const origin = req.headers.get('origin');
   let sameOrigin = false;
-  try {
-    sameOrigin = Boolean(origin) && new URL(origin!).origin === req.nextUrl.origin;
-  } catch {
-    sameOrigin = false;
+  if (!origin) {
+    // Native clients may omit Origin only when the operator explicitly enables
+    // this flag; the bearer token remains mandatory in every case.
+    sameOrigin = process.env.PULSECRAFT_WS_ALLOW_NO_ORIGIN === 'true';
+  } else {
+    try {
+      sameOrigin = new URL(origin).origin === req.nextUrl.origin;
+    } catch {
+      sameOrigin = false;
+    }
   }
   if (!sameOrigin) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
