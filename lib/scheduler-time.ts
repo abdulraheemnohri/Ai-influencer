@@ -7,12 +7,12 @@
  * Explicit ISO offsets remain authoritative and bypass workspace timezone rules.
  */
 export function scheduledInstant(value: string, timeZone: string): number {
-  if (/[zZ]|[+-]\\d{2}:?\\d{2}$/.test(value)) {
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)) {
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : Number.NaN;
   }
 
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!match) return Number.NaN;
 
   const [, yearText, monthText, dayText, hourText, minuteText] = match;
