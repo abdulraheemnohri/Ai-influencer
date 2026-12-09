@@ -4,13 +4,15 @@ RUN apk add --no-cache libc6-compat
 
 WORKDIR /app
 ENV PORT=3000
+ARG GEMINI_API_KEY=ci-placeholder
+ARG APP_URL=http://localhost:3000
 
 COPY package.json ./
 RUN npm install --include=dev --no-audit --no-fund
 
 COPY . .
 ENV NODE_ENV=production
-RUN npm run build
+RUN GEMINI_API_KEY="$GEMINI_API_KEY" APP_URL="$APP_URL" npm run build
 
 RUN mkdir -p /app/data && chown -R node:node /app
 USER node
