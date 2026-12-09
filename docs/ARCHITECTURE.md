@@ -61,3 +61,12 @@ Runs a **4-Stage Pipeline**:
 - **Client Workspace State**: Saved in `localStorage` (`pulsecraft_*_v1` keys) for campaigns, scheduled queue, comments/DMs, workflows, platform policies, brand voice, default AI provider, and theme.
 - **Server Queue & Auth State (`lib/server-store.ts`)**: Mirrors scheduled posts, publish execution logs, OAuth state/PKCE challenges, and connected token metadata in-memory on the backend while enforcing server-side policy gates.
 - **Strict Secret Boundary**: All AI keys and OAuth client secrets are read exclusively on the server via `process.env`. Client routes only inspect boolean readiness flags (`configured: true | false`) and never receive secret values.
+
+
+### Scheduler persistence and notification worker
+
+The queue, publish audit logs, and project configuration are persisted to a local JSON state file through atomic temporary-file replacement (`lib/scheduler-persistence.ts`). Configure `PULSECRAFT_DATA_FILE` to select its location. OAuth access/refresh tokens and webhook credentials are deliberately excluded. The browser client polls `/api/scheduler/notifications` every 60 seconds while the Scheduler view is mounted; desktop alerts are opt-in and require browser permission. This is not a background worker and will not notify when the browser is closed.
+
+### Creator-assisted browser
+
+The optional Playwright route opens platform URLs using a persistent local Chromium profile. It is disabled by default and only opens the site; it does not automate filling or final submission. Keep the profile outside the repository and run the server on the same desktop machine where the browser UI should appear.
