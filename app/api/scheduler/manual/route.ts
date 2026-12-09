@@ -11,7 +11,7 @@ type ManualAction = 'opened' | 'confirm' | 'skip';
 export async function POST(req: NextRequest) {
   try {
     const origin = req.headers.get('origin');
-    if (origin && new URL(origin).origin !== req.nextUrl.origin) {
+    if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
       return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
     }
 
