@@ -1157,6 +1157,7 @@ export default function InfluencerStudioApp() {
 
               {activeTab === 'settings' && (
                 <SettingsPanel
+                  adminToken={serverAdminToken}
                   platform={platform}
                   onChangePlatform={setPlatform}
                   brandVoice={brandVoice}
@@ -1451,6 +1452,7 @@ export default function InfluencerStudioApp() {
       )}
 
       <ConfigurationDock
+        adminToken={serverAdminToken}
         open={configDockOpen}
         onClose={() => setConfigDockOpen(false)}
         theme={theme}
