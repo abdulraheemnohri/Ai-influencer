@@ -15,7 +15,7 @@ function isLocalHost(req: NextRequest) {
 
 function hasAdminToken(req: NextRequest) {
   const expected = process.env.PULSECRAFT_ADMIN_TOKEN;
-  const supplied = req.headers.get('authorization')?.replace(/^Bearer\\s+/i, '');
+  const supplied = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (!expected || !supplied) return false;
   const left = Buffer.from(expected);
   const right = Buffer.from(supplied);
