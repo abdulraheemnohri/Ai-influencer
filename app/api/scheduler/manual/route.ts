@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
-import { hasValidAdminToken } from '@/lib/admin-auth';
 import {
   appendPublishLogs,
   getServerQueue,
