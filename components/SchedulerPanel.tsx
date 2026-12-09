@@ -135,7 +135,7 @@ export default function SchedulerPanel({
 
   useEffect(() => {
     updateScheduledPostsRef.current = onUpdateScheduledPosts;
-  }, []);
+  }, [onUpdateScheduledPosts]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
