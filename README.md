@@ -85,10 +85,10 @@ For full OS-specific instructions (**Windows 10/11 & WSL2**, **macOS**, **Ubuntu
 ```bash
 npm run build   # or: bun run build / pnpm build / yarn build
 npm run lint    # or: bun run lint / pnpm lint / yarn lint
-NODE_ENV=production npx tsx server.ts
+npm run start
 ```
 
-> **Important:** Always run `server.ts` (`npm run dev` or `NODE_ENV=production npx tsx server.ts`) rather than `next start` alone so the custom WebSocket upgrade handler at `/ws/live` stays active.
+> **Important:** Always run `server.ts` (`npm run dev` or `npm run start`) rather than `next start` alone so the custom WebSocket upgrade handler at `/ws/live` stays active.
 
 ---
 
@@ -105,8 +105,10 @@ See **[docs/OAUTH_AND_SECRETS.md](./docs/OAUTH_AND_SECRETS.md)** for portal link
 
 ## Manual Publishing & Local Data
 
-Scheduled posts, publish logs, and workspace project settings are persisted locally in `data/scheduler-state.json` by default. Set `PULSECRAFT_DATA_FILE` to change the location. OAuth and webhook credentials are deliberately excluded. The self-hosted `server.ts` runtime starts a background due-reminder worker that checks every 30 seconds and moves eligible Ready posts into creator approval. The Scheduler UI still polls for updates and desktop notifications require browser permission.
+Scheduled posts, publish logs, and workspace project settings are persisted locally in `data/scheduler-state.json` by default. Set `PULSECRAFT_DATA_FILE` to change the location. OAuth and webhook credentials are deliberately excluded. The self-hosted `server.ts` runtime starts a background due-reminder worker that checks every 30 seconds and moves eligible Ready posts into creator approval. Queue changes and audit log rows are persisted together. Worker state and error telemetry are visible in Server Control Center. The Scheduler UI still polls for updates and desktop notifications require browser permission. The worker is process-local and supports one self-hosted server instance; clustered hosting needs shared storage and leader coordination.
+
+The live voice WebSocket validates browser origins, caps payloads at 1 MiB, and limits concurrent sessions. Configure `PULSECRAFT_WS_ALLOWED_ORIGINS` for additional trusted frontend origins; missing Origin is denied unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is explicitly enabled.
 
 Optional local browser assistance is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop machine. The creator signs in and completes the final post submission.
 
-Run `npm test` for scheduler timezone tests. GitHub Actions runs tests, lint, and the production build on pushes and pull requests.
+Run `npm test` for scheduler time, worker policy, WebSocket origin, platform policy, and server-control tests. `npm run smoke` starts the production custom server and verifies its health and authenticated control endpoints. GitHub Actions runs tests, TypeScript, lint, production build, and the server smoke test on pull requests.
