@@ -7,10 +7,9 @@ ENV PORT=3000
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 ARG APP_URL=http://localhost:3000
 
-COPY package.json ./
-# The repository currently has no committed npm lockfile; install build-time dev dependencies explicitly.
+COPY package.json package-lock.json ./
 ENV NODE_ENV=development
-RUN npm install --include=dev --no-audit --no-fund
+RUN npm ci --include=dev --no-audit --no-fund
 
 COPY . .
 ENV NODE_ENV=production
