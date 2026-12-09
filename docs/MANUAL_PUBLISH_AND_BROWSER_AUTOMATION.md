@@ -88,19 +88,19 @@ Add a **Publishing Center** section to the Scheduler:
 - Browser-assisted controls appear only when the feature flag is enabled and the selected platform adapter reports a tested capability.
 - Publish history records mode, actor/confirmation source, timestamp, platform, post ID, and outcome.
 
-## API additions
+## Available API endpoints
 
-Recommended endpoints:
-
-- `GET /api/scheduler/manual-drafts`: list drafts awaiting creator action.
+- `GET /api/scheduler/manual-drafts`: list manual drafts. Defaults to active drafts awaiting creator action. Optional filters: `state=active|published|skipped|all`, `limit=1..250`.
 - `POST /api/scheduler/manual-drafts/:id/opened`: record that the creator opened the native platform.
-- `POST /api/scheduler/manual-drafts/:id/confirm`: creator-confirmed native publication.
+- `POST /api/scheduler/manual-drafts/:id/confirm`: record explicit creator-confirmed native publication.
 - `POST /api/scheduler/manual-drafts/:id/skip`: record a skipped draft.
-- `GET /api/scheduler/browser/status`: return feature-flag and adapter capability status without exposing profile data.
-- `POST /api/scheduler/browser/prepare`: open/fill a supported composer after server-side policy checks.
-- `POST /api/scheduler/browser/submit`: require a fresh explicit confirmation token tied to one post and one short-lived browser session.
+- Legacy `POST /api/scheduler/manual`: body `{ postId, action: 'opened' | 'confirm' | 'skip' }`; it delegates to the same transition service.
+- `POST /api/scheduler/notifications`: idempotently promotes due posts using the same tested workspace-timezone/quota policy as the background worker.
+- `GET /api/scheduler/browser`, `POST /api/scheduler/browser`, `DELETE /api/scheduler/browser`: inspect browser availability, open a platform landing page in the local persistent profile, or close that session.
 
-All endpoints must validate post IDs against the server queue, validate the platform, enforce same-origin/CSRF protection and authentication, and avoid returning access tokens, cookies, or browser profile paths.
+All mutating endpoints require the admin bearer token and a same-origin Origin header. Manual actions validate the server-owned queue record, use the per-post lock, reject repeat terminal actions, and persist the queue transition with its audit row atomically. Only `confirm` marks a post Published; `skip` is recorded as a distinct Skipped outcome.
+
+The following remain future adapter contracts and are **not implemented**: `/api/scheduler/browser/prepare` and `/api/scheduler/browser/submit`. The current Playwright helper opens a platform landing page only; it does not fill or submit posts.
 
 ## Implementation sequence
 
@@ -128,7 +128,7 @@ The first implementation now includes:
 
 - Manual queue dispatch moves eligible posts into `awaiting_creator`; it no longer marks them Published automatically.
 - `POST /api/scheduler/manual` records `opened`, `confirm`, and `skip` actions. A post becomes Published only after explicit creator confirmation.
-- The Scheduler checks `POST /api/scheduler/notifications` on a 60-second interval while the screen is open. It updates the Publishing Center and can send desktop notifications after browser permission is granted.
+- The Scheduler checks `POST /api/scheduler/notifications` on a 60-second interval while the screen is open. It uses the same due-selection policy as the opt-in background worker, so workspace timezone and daily quota rules are consistent. It updates the Publishing Center and can send desktop notifications after browser permission is granted.
 - `lib/scheduler-time.ts` interprets datetime-local values in the configured workspace timezone.
 - Queue, publish logs, workspace project config, and validated platform publishing policy are stored atomically in a local JSON file. Set `PULSECRAFT_DATA_FILE` to choose another path. OAuth and webhook credentials are intentionally excluded from this persistence file and remain process-memory-only.
 - The Playwright-assisted browser launcher is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop account that owns the browser profile. The launcher opens a platform page in a persistent local profile; it does not fill or submit posts. The creator signs in and publishes manually.
@@ -136,14 +136,16 @@ The first implementation now includes:
 ### Actual implemented endpoints
 
 - `POST /api/scheduler/notifications`: promote due posts into the manual publishing center and return updated queue state. Requires a same-origin request; it is intentionally not a mutating GET.
-- `POST /api/scheduler/manual`: body `{ postId, action: 'opened' | 'confirm' | 'skip' }`.
+- `GET /api/scheduler/manual-drafts`: creator inbox for active, published, skipped, or all draft records.
+- `POST /api/scheduler/manual-drafts/:id/:action`: resource action route for `opened`, `confirm`, and `skip`.
+- `POST /api/scheduler/manual`: legacy body action `{ postId, action: 'opened' | 'confirm' | 'skip' }`.
 - `GET /api/scheduler/browser`: feature-flag and Playwright availability status.
 - `POST /api/scheduler/browser`: body `{ platform }`; open the platform page in the local persistent browser.
 - `DELETE /api/scheduler/browser`: close the local persistent browser session.
 
 ### Operational limitations
 
-Notifications are checked only while the Scheduler screen is open; there is no always-on background worker in this phase. Browser assistance requires a graphical self-hosted machine and does not support headless/cloud environments. Persistent JSON storage is intended for a single local instance; do not run multiple replicas against the same file. OAuth and webhook connection sessions are not yet durable across restarts. Protect the data directory with OS-level access controls and include it in backups only if desired.
+In-app polling runs only while the Scheduler screen is open. An opt-in process-local worker can also check due reminders every 30 seconds on exactly one long-running self-hosted instance. Browser assistance requires a graphical self-hosted machine and does not support headless/cloud environments. Persistent JSON storage is intended for a single local instance; do not run multiple replicas against the same file. OAuth and webhook connection sessions are not yet durable across restarts. Protect the data directory with OS-level access controls and include it in backups only if desired.
 
 
 ## Server-owned platform policy hardening
