@@ -128,7 +128,7 @@ The first implementation now includes:
 
 - Manual queue dispatch moves eligible posts into `awaiting_creator`; it no longer marks them Published automatically.
 - `POST /api/scheduler/manual` records `opened`, `confirm`, and `skip` actions. A post becomes Published only after explicit creator confirmation.
-- The Scheduler checks `GET /api/scheduler/notifications` on a 60-second interval while the screen is open. It updates the Publishing Center and can send desktop notifications after browser permission is granted.
+- The Scheduler checks `POST /api/scheduler/notifications` on a 60-second interval while the screen is open. It updates the Publishing Center and can send desktop notifications after browser permission is granted.
 - `lib/scheduler-time.ts` interprets datetime-local values in the configured workspace timezone.
 - Queue, publish logs, and workspace project config are stored atomically in a local JSON file. Set `PULSECRAFT_DATA_FILE` to choose another path. OAuth and webhook credentials are intentionally excluded from this persistence file and remain process-memory-only.
 - The Playwright-assisted browser launcher is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop account that owns the browser profile. The launcher opens a platform page in a persistent local profile; it does not fill or submit posts. The creator signs in and publishes manually.
