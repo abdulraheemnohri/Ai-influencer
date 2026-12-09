@@ -7,9 +7,13 @@ import { sanitizeServerControlConfig } from '@/lib/server-control';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function isLocalSameOrigin(req: NextRequest) {
+function isLocalHost(req: NextRequest) {
   const host = req.nextUrl.hostname.toLowerCase();
-  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+function isLocalSameOrigin(req: NextRequest) {
+  const isLocal = isLocalHost(req);
   const origin = req.headers.get('origin');
   return isLocal && !!origin && new URL(origin).origin === req.nextUrl.origin;
 }
@@ -63,7 +67,8 @@ function snapshot() {
 }
 
 export async function GET(req: NextRequest) {
-  if (!isLocalSameOrigin(req)) {
+  // GET is read-only; browsers commonly omit Origin on same-origin GET requests.
+  if (!isLocalHost(req)) {
     return NextResponse.json({ error: 'Server Control Center is available only from same-origin localhost.' }, { status: 403 });
   }
   return NextResponse.json(snapshot(), { headers: { 'Cache-Control': 'no-store' } });
