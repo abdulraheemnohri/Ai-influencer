@@ -371,7 +371,7 @@ export interface PublishLogEntry {
   platform: SocialPlatform;
   title: string;
   mode: 'live' | 'manual';
-  outcome: 'Published' | 'Held for Approval' | 'Blocked' | 'Failed';
+  outcome: 'Published' | 'Held for Approval' | 'Blocked' | 'Failed' | 'Skipped';
   detail: string;
   timestamp: string;
 }
