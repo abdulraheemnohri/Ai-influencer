@@ -117,7 +117,7 @@ Use the exact `Authorization: Bearer <PULSECRAFT_ADMIN_TOKEN>` scheme for server
 
 ### Live WebSocket security
 
-The live endpoint accepts browser connections only from the configured `APP_URL`, the same request host/origin, or explicitly listed `PULSECRAFT_WS_ALLOWED_ORIGINS`. Missing Origin headers are rejected unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is intentionally enabled for a trusted native client. Payloads are capped at 1 MiB and concurrent sessions default to 4 (`PULSECRAFT_WS_MAX_CONNECTIONS`, bounded to 1–32). Origin validation is a CSRF defense, not account authentication.
+The live endpoint accepts browser connections only from the configured `APP_URL` or explicitly listed `PULSECRAFT_WS_ALLOWED_ORIGINS`. Request `Host` and forwarded headers are never added to the trusted-origin list. Missing Origin headers are rejected unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is intentionally enabled for a trusted native client. Payloads are capped at 1 MiB and concurrent sessions default to 4 (`PULSECRAFT_WS_MAX_CONNECTIONS`, bounded to 1–32). Origin validation is a CSRF defense, not account authentication.
 
 ### Background scheduler worker
 
