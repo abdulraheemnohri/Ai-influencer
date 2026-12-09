@@ -5,10 +5,11 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "next build",
-    "start": "NODE_ENV=production node server.ts",
+    "start": "node scripts/start.mjs",
     "lint": "eslint .",
     "clean": "next clean",
-    "test": "tsx --test tests/scheduler-time.test.ts tests/platform-policy.test.ts tests/server-control.test.ts"
+    "test": "tsx --test tests/scheduler-time.test.ts tests/platform-policy.test.ts tests/server-control.test.ts tests/scheduler-worker.test.ts",
+    "smoke": "node scripts/smoke-server.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",
