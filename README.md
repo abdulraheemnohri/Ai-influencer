@@ -10,91 +10,67 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 
 | Document | Contents |
 | :--- | :--- |
-| **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, Docker, Compose, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
-| **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
-| **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
-| **[OAuth 2.0 & Secrets Guide](./docs/OAUTH_AND_SECRETS.md)** | Complete checklist of all 27 server environment variables, Callback URIs, PKCE flow, Google Workspace client OAuth, and `Settings -> Secrets` setup |
+| **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | Package managers, Windows, macOS, Linux, Android Termux, Docker, PM2, systemd, reverse proxies, and hosting |
+| **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js + `server.ts`, WebSocket audio, scheduler, Content Repurposer, Decisions API, and persistence |
+| **[Backend API Reference](./docs/API_REFERENCE.md)** | API endpoint contracts for AI, scheduler, settings, OAuth, workflows, workspace, health, and WebSocket |
+| **[OAuth 2.0 & Secrets Guide](./docs/OAUTH_AND_SECRETS.md)** | Server environment variables, callback URIs, PKCE, and secret configuration |
+| **[Manual Publish & Browser Automation](./docs/MANUAL_PUBLISH_AND_BROWSER_AUTOMATION.md)** | Creator-confirmed manual publishing lifecycle, copy/open actions, optional Playwright architecture, security boundaries, and implementation acceptance criteria |
 
 ---
 
 ## Core Capabilities
 
 - **Modern Responsive Dashboard & Adaptive Device Shell**: Dedicated overview KPIs, platform breakdown, engagement pulse, and live screen switcher (`Auto` · `Mobile Android 412px` · `Tablet 840px Rail` · `PC 1440px+`), plus Android Material 3 bottom navigation and slide-up menu.
-- **Configuration & Project Control Dock**: Slide-over studio dock accessible from the sidebar, tablet rail, desktop dock launcher, and Android menu for workspace identity & guardrails, JSON backup/import, live server sync, visual warning badges on missing OAuth Client IDs/Secrets or AI provider keys, and self-hosted copyable install runbooks.
+- **Configuration & Project Control Dock**: Workspace identity & guardrails, JSON backup/import, live server sync, credential readiness indicators, and self-hosted install runbooks.
 - **Multi-Platform Content Repurposer & Scheduler**:
-  - Converts a single core message into short punchy X/Twitter threads with hashtags, visual-first Instagram descriptions, LinkedIn thought-leadership posts, and native drafts for all 10 platforms, plus direct custom post scheduling.
-  - **Peak Traffic Schedule Optimizer & Readiness Audit**: Scores slots against platform peak-traffic curves across timezones and cadences (`Prime`, `Balanced`, `High-Frequency`), audits live Platform Auth policies and daily rate caps, and supports live OAuth dispatch or manual publish confirmation.
-  - **Same-Time Same-Platform Collision Flagging & Stagger Engine**: Visually flags any queued posts colliding at the same timestamp (or tighter than minimum platform spacing) and suggests conflict-free staggered peak slots with one-click or batch auto-staggering.
-- **Comments & Direct Messages Monitor**: Classifies incoming comments and private DMs for sentiment, tone, intent, urgency, and brand safety, and drafts voice-aligned replies.
-- **Workflows & Multi-Provider AI Router**: Chains triggers, Decision 1 readiness/safety gates, Platform Auth gates, and selectable AI providers (Google Gemini Free/Pro, OpenAI, Anthropic, Groq, OpenRouter, Mistral).
-- **Research & Match, Visual Studio, Voice & Audio, Workspace Ops**: Live platform trend radar, Google Workspace sync (Calendar, Gmail, Sheets, Tasks, Forms, Keep), media generation/analysis, TTS, Lyria music, and Gemini Live `/ws/live`.
+  - Converts a single core message into native drafts for all 10 platforms.
+  - **Peak Traffic Schedule Optimizer & Readiness Audit**: Scores slots against platform peak-traffic curves, audits platform authorization and daily rate caps, and supports live OAuth dispatch or manual publish confirmation.
+  - **Collision Flagging & Stagger Engine**: Detects same-platform scheduling collisions and suggests safer staggered slots.
+  - **Publishing Center roadmap**: Separates awaiting-manual-publish drafts from confirmed published posts. See the publishing workflow guide for creator confirmation, copy/open actions, and optional browser-assisted publishing.
+- **Comments & Direct Messages Monitor**: Classifies incoming comments and DMs and drafts voice-aligned replies.
+- **Workflows & Multi-Provider AI Router**: Chains triggers, readiness/safety gates, platform authorization, and selectable AI providers.
+- **Research, Visual Studio, Voice & Audio, Workspace Ops**: Trend research, media generation/analysis, TTS, music, Gemini Live, and Google Workspace integrations.
 
 ---
 
-## Quick Installation Methods (Choose One)
+## Quick Installation
 
-> Prerequisites: **Node.js 20 LTS+** (or **Bun 1.1+**) and **Git**. Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` and `APP_URL="http://localhost:3000"`.
+> Prerequisites: **Node.js 20 LTS+** (or **Bun 1.1+**) and **Git**. Copy `.env.example` to `.env.local` and configure the required server-side secrets.
 
-### 1. npm (Standard Node.js)
+### npm
 ```bash
-git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git
+cd Ai-influencer
 cp .env.example .env.local
 npm install
 npm run dev
 ```
 
-### 2. Bun (Fastest — `bun.lock` included)
+### Bun
 ```bash
-git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
+git clone https://github.com/abdulraheemnohri/Ai-influencer.git
+cd Ai-influencer
 cp .env.example .env.local
 bun install
 bun run dev
 ```
 
-### 3. pnpm
-```bash
-git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
-cp .env.example .env.local
-pnpm install
-pnpm dev
-```
-
-### 4. Yarn (Classic / Berry)
-```bash
-git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
-cp .env.example .env.local
-yarn install
-yarn dev
-```
-
-### 5. Docker / Docker Compose
-```bash
-cp .env.example .env.local
-docker compose up -d --build
-```
-
-For full OS-specific instructions (**Windows 10/11 & WSL2**, **macOS**, **Ubuntu/Debian/Fedora/Arch**, **Android Termux**, **PM2**, **`systemd`**, **Nginx/Caddy**, and **Cloud Hosting**), read **[docs/INSTALLATION_AND_HOSTING.md](./docs/INSTALLATION_AND_HOSTING.md)**.
+For complete OS-specific instructions, see **[docs/INSTALLATION_AND_HOSTING.md](./docs/INSTALLATION_AND_HOSTING.md)**.
 
 ---
 
 ## Production Build & Verification
 
 ```bash
-npm run build   # or: bun run build / pnpm build / yarn build
-npm run lint    # or: bun run lint / pnpm lint / yarn lint
+npm run build
+npm run lint
 NODE_ENV=production npx tsx server.ts
 ```
 
-> **Important:** Always run `server.ts` (`npm run dev` or `NODE_ENV=production npx tsx server.ts`) rather than `next start` alone so the custom WebSocket upgrade handler at `/ws/live` stays active.
+> **Important:** Run `server.ts` rather than `next start` alone so the custom WebSocket upgrade handler at `/ws/live` remains active.
 
 ---
 
-## Environment Variables Summary
+## Security
 
-Never commit `.env.local` or hardcode secrets in client code. In Google AI Studio, add secrets via **Settings → Secrets**. When self-hosting locally, add them in `.env.local`:
-
-- **Core**: `GEMINI_API_KEY`, `APP_URL`
-- **External AI Providers (Optional)**: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`
-- **Social Platform OAuth (Optional)**: `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `THREADS_APP_ID`, `THREADS_APP_SECRET`, `PINTEREST_APP_ID`, `PINTEREST_APP_SECRET`, `SNAPCHAT_CLIENT_ID`, `SNAPCHAT_CLIENT_SECRET`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`
-
-See **[docs/OAUTH_AND_SECRETS.md](./docs/OAUTH_AND_SECRETS.md)** for portal links and Callback URI rules (`http://localhost:3000/api/auth/platforms/callback`).
+Never commit `.env.local`, social access tokens, browser profiles, cookies, or credentials. AI and OAuth secrets remain server-side. Browser-assisted publishing is an optional, self-hosted feature and must remain disabled unless explicitly configured; it must never bypass MFA, CAPTCHA, platform rate limits, or account safety controls.
