@@ -6,10 +6,15 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 
 ---
 
+## Distribution & Container Releases
+
+Versioned self-hosted container images are published to GitHub Packages (GHCR): `ghcr.io/abdulraheemnohri/pulsecraft`. Tag a verified commit with `vX.Y.Z` to run the release workflow. See [GHCR release and installation](./docs/GITHUB_PACKAGES_RELEASE.md).
+
 ## Documentation Index
 
 | Document | Contents |
 | :--- | :--- |
+| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, GHCR publishing, image installation, persistent storage, and package visibility |
 | **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, Docker, Compose, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
 | **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
 | **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
