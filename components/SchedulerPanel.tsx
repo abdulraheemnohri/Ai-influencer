@@ -394,11 +394,13 @@ export default function SchedulerPanel({
     action: 'opened' | 'confirm' | 'skip'
   ) => {
     try {
-      const res = await fetch('/api/scheduler/manual', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
-        body: JSON.stringify({ postId, action }),
-      });
+      const res = await fetch(
+        `/api/scheduler/manual-drafts/${encodeURIComponent(postId)}/${action}`,
+        {
+          method: 'POST',
+          headers: adminAuthHeaders,
+        },
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Manual publishing action failed.');
       if (Array.isArray(data.posts)) onUpdateScheduledPosts(data.posts);
@@ -1983,9 +1985,11 @@ export default function SchedulerPanel({
                       className={
                         log.outcome === 'Published'
                           ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                          : log.outcome === 'Blocked' || log.outcome === 'Failed'
-                            ? 'text-red-600 dark:text-red-400 font-semibold'
-                            : 'text-amber-600 dark:text-amber-300 font-semibold'
+                          : log.outcome === 'Skipped'
+                            ? 'text-slate-500 dark:text-slate-400 font-semibold'
+                            : log.outcome === 'Blocked' || log.outcome === 'Failed'
+                              ? 'text-red-600 dark:text-red-400 font-semibold'
+                              : 'text-amber-600 dark:text-amber-300 font-semibold'
                       }
                     >
                       {log.outcome}

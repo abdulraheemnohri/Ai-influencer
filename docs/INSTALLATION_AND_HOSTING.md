@@ -8,7 +8,7 @@ Complete guide to installing, configuring, and self-hosting **PulseCraft — Inf
 
 - **Runtime**: Node.js `24.12+` (LTS). Bun may be used as a package manager, but Node.js remains the production runtime.
 - **Git**: `2.30+`
-- **Gemini API Key**: Required for AI features — create one at [Google AI Studio](https://aistudio.google.com/apikey)
+- **Gemini API Key**: Optional if you use local Ollama; required for Gemini-powered features — create one at [Google AI Studio](https://aistudio.google.com/apikey)\n- **Ollama (optional)**: Install the local Ollama runtime from [ollama.com/download](https://ollama.com/download) and keep its local service running on `127.0.0.1:11434` to use offline-capable local models
 - **Port**: `3000` available (`PORT` env var overrides default `3000`)
 
 ---

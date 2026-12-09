@@ -1,0 +1,18 @@
+# Never ship local credentials, profiles, or runtime data.
+.env
+.env.*
+!.env.example
+data/
+.playwright/
+.pulsecraft-browser-profile/
+.pulsecraft/
+.next/
+coverage/
+*.log
+
+# Tests and CI are run from source before publishing.
+tests/
+.github/
+.git/
+node_modules/
+release/

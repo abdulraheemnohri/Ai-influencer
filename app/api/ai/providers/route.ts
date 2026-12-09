@@ -6,14 +6,23 @@ import {
   runWithAiProvider,
 } from '@/lib/ai-providers';
 import type { AiProviderId } from '@/lib/studio-types';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 
 export async function GET() {
   return NextResponse.json({
-    providers: getAiProvidersCatalog(),
-  });
+    providers: await getAiProvidersCatalog(),
+  }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
 }
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) {
+    return NextResponse.json({ error: 'Local administrator token required.' }, { status: 403 });
+  }
+  const origin = req.headers.get('origin');
+  let sameOrigin = false;
+  try { sameOrigin = Boolean(origin) && new URL(origin!).origin === req.nextUrl.origin; }
+  catch { sameOrigin = false; }
+  if (!sameOrigin) return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   const started = Date.now();
   try {
     const body = (await req.json()) as {

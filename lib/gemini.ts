@@ -1,48 +1,35 @@
 import { GoogleGenAI } from '@google/genai';
+import { hydrateLocalConfigIntoProcessEnv } from './local-vault';
 
-const apiKey = process.env.GEMINI_API_KEY;
+hydrateLocalConfigIntoProcessEnv();
 
-export const ai = new GoogleGenAI({
-  apiKey,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+function makeLazyGeminiClient(apiVersion?: string): GoogleGenAI {
+  let cachedKey: string | undefined;
+  let cachedClient: GoogleGenAI | undefined;
+  return new Proxy({} as GoogleGenAI, {
+    get(_target, property) {
+      const currentKey = process.env.GEMINI_API_KEY?.trim();
+      if (!currentKey) {
+        throw new Error('GEMINI_API_KEY is not configured. Add it in Local Settings → AI Providers.');
+      }
+      if (!cachedClient || cachedKey !== currentKey) {
+        cachedKey = currentKey;
+        cachedClient = new GoogleGenAI({
+          apiKey: currentKey,
+          ...(apiVersion ? { apiVersion } : {}),
+          httpOptions: { headers: { 'User-Agent': 'PulseCraft-Local' } },
+        });
+      }
+      const value = Reflect.get(cachedClient, property, cachedClient);
+      return typeof value === 'function' ? value.bind(cachedClient) : value;
     },
-  },
-});
+  });
+}
 
-// Dedicated v1beta client for Gemini 3.8 TTS (speechMetadata & speechConfig require v1beta)
-export const ttsAi = new GoogleGenAI({
-  apiKey,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
-
-// Dedicated v1beta client for Live API (BidiGenerateContent & /voices)
-export const liveAi = new GoogleGenAI({
-  apiKey,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
-
-// Dedicated v1beta client for Decisions API (gemini-decision-1)
-export const decisionsAi = new GoogleGenAI({
-  apiKey,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
+export const ai = makeLazyGeminiClient();
+export const ttsAi = makeLazyGeminiClient('v1beta');
+export const liveAi = makeLazyGeminiClient('v1beta');
+export const decisionsAi = makeLazyGeminiClient('v1beta');
 
 export function formatGeminiError(err: unknown): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : String(err);

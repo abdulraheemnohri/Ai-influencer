@@ -5,6 +5,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { startSchedulerWorker } from './lib/scheduler-worker';
 import { isAllowedWebSocketOrigin } from './lib/ws-security';
 import { consumeLiveTicket } from './lib/live-tickets';
+import { hydrateLocalConfigIntoProcessEnv } from './lib/local-vault';
 import {
   GoogleGenAI,
   Modality,
@@ -12,23 +13,27 @@ import {
   type LiveServerMessage,
 } from '@google/genai';
 
+hydrateLocalConfigIntoProcessEnv();
+
 const dev = process.env.NODE_ENV !== 'production';
-const hostname = '0.0.0.0';
+// Bind to loopback by default. LAN access must be explicitly enabled by the operator.
+const hostname = process.env.PULSECRAFT_HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
-// Dedicated v1beta client for Live API (BidiGenerateContent)
-const liveAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+// Create Live API clients per session so a key added or rotated in Local
+// Settings takes effect without restarting the local server.
+function createLiveAi(): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: { 'User-Agent': 'aistudio-build' },
     },
-  },
-});
+  });
+}
 
 const ALLOWED_VOICES = new Set(['Zephyr', 'Puck', 'Kore', 'Fenrir', 'Charon']);
 const ALLOWED_PLATFORMS = new Set(['Instagram', 'TikTok', 'YouTube', 'X', 'LinkedIn', 'Facebook', 'Threads', 'Pinterest', 'Snapchat', 'Reddit', 'All Social Platforms']);
@@ -37,6 +42,9 @@ const LIVE_MAX_PAYLOAD_BYTES = 1024 * 1024;
 function getAllowedWebSocketOrigins(): string[] {
   const origins: string[] = [];
   if (process.env.APP_URL) origins.push(process.env.APP_URL);
+  if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1') {
+    origins.push(`http://localhost:${port}`, `http://127.0.0.1:${port}`);
+  }
   const extra = (process.env.PULSECRAFT_WS_ALLOWED_ORIGINS || '')
     .split(',')
     .map((value) => value.trim())
@@ -135,6 +143,7 @@ app.prepare().then(() => {
       return;
     }
 
+    const liveAi = createLiveAi();
     let session: any = null;
     let isClosed = false;
 

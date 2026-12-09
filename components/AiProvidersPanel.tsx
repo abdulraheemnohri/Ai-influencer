@@ -9,22 +9,35 @@ import {
   Play,
   Loader2,
   RefreshCw,
+  Download,
+  Trash2,
+  ShieldCheck,
 } from 'lucide-react';
 import type { AiProviderId, AiProviderInfo } from '@/lib/studio-types';
 
 interface AiProvidersPanelProps {
+  adminToken: string;
   defaultProviderId: AiProviderId;
   defaultModelId: string;
   onSelectDefaultProvider: (providerId: AiProviderId, modelId: string) => void;
 }
 
 export default function AiProvidersPanel({
+  adminToken,
   defaultProviderId,
   defaultModelId,
   onSelectDefaultProvider,
 }: AiProvidersPanelProps) {
   const [providers, setProviders] = useState<AiProviderInfo[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [localConnected, setLocalConnected] = useState(false);
+  const [localModels, setLocalModels] = useState<Array<{ name: string; size: number; family: string | null; parameterSize: string | null; quantization: string | null }>>([]);
+  const [localError, setLocalError] = useState('');
+  const [localBusy, setLocalBusy] = useState(false);
+  const [pullModelName, setPullModelName] = useState('');
+  const [localSelectedModel, setLocalSelectedModel] = useState('');
+  const [localPrompt, setLocalPrompt] = useState('Write three concise social-media hooks for a creator video about practical home studio lighting.');
+  const [localOutput, setLocalOutput] = useState('');
 
   // Live Prompt Sandbox
   const [testProvider, setTestProvider] = useState<AiProviderId>(defaultProviderId);
@@ -63,15 +76,114 @@ export default function AiProvidersPanel({
 
   const activeProviderMeta = providers.find((p) => p.id === testProvider);
 
+  const refreshLocalModels = async () => {
+    if (!adminToken) {
+      setLocalConnected(false);
+      setLocalError('Unlock the local workspace first to manage local models.');
+      return;
+    }
+    setLocalBusy(true);
+    setLocalError('');
+    try {
+      const response = await fetch('/api/local-ai', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        cache: 'no-store',
+      });
+      const data = await response.json();
+      setLocalConnected(Boolean(data.connected));
+      setLocalModels(Array.isArray(data.models) ? data.models : []);
+      if (!response.ok || !data.connected) throw new Error(data.error || 'Ollama is not available.');
+      if (!localSelectedModel && data.models?.[0]?.name) setLocalSelectedModel(data.models[0].name);
+      if (localSelectedModel && !data.models?.some((model: { name: string }) => model.name === localSelectedModel)) {
+        setLocalSelectedModel(data.models?.[0]?.name || '');
+      }
+    } catch (error) {
+      setLocalConnected(false);
+      setLocalError(error instanceof Error ? error.message : 'Unable to reach local Ollama.');
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (adminToken) void refreshLocalModels();
+  }, [adminToken]);
+
+  const runLocalAction = async (payload: Record<string, string>) => {
+    if (!adminToken) throw new Error('Unlock the local workspace first.');
+    const response = await fetch('/api/local-ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Local AI operation failed.');
+    return data;
+  };
+
+  const pullLocalModel = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!pullModelName.trim() || localBusy) return;
+    setLocalBusy(true);
+    setLocalError('');
+    try {
+      await runLocalAction({ action: 'pull', model: pullModelName.trim() });
+      setLocalSelectedModel(pullModelName.trim());
+      setPullModelName('');
+      await refreshLocalModels();
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : 'Model download failed.');
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
+  const deleteLocalModel = async (model: string) => {
+    if (localBusy || !window.confirm(`Delete local model ${model}? This removes its downloaded files from Ollama.`)) return;
+    setLocalBusy(true);
+    setLocalError('');
+    try {
+      const response = await fetch('/api/local-ai', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ model }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Model deletion failed.');
+      if (localSelectedModel === model) setLocalSelectedModel('');
+      await refreshLocalModels();
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : 'Model deletion failed.');
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
+  const runLocalTest = async () => {
+    if (!localSelectedModel || !localPrompt.trim() || localBusy) return;
+    setLocalBusy(true);
+    setLocalError('');
+    setLocalOutput('');
+    try {
+      const result = await runLocalAction({ action: 'generate', model: localSelectedModel, prompt: localPrompt });
+      setLocalOutput(result.text || '(The local model returned an empty response.)');
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : 'Local model test failed.');
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
   const handleRunTest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!testPrompt.trim() || runningTest) return;
     setTestError(null);
     setRunningTest(true);
     try {
+      if (!adminToken) throw new Error('Unlock the local workspace before testing AI providers.');
       const res = await fetch('/api/ai/providers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
         body: JSON.stringify({
           providerId: testProvider,
           modelId: testModel,
@@ -125,6 +237,58 @@ export default function AiProvidersPanel({
             {defaultProviderId} / {defaultModelId}
           </span>
         </div>
+      </section>
+
+      {/* Local model runtime and model manager */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">Local AI · Ollama</h2>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${localConnected ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{localConnected ? 'Connected' : 'Not connected'}</span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Local inference at 127.0.0.1:11434. Prompts stay on this computer; this panel never falls back to a cloud provider.</p>
+          </div>
+          <button type="button" onClick={() => void refreshLocalModels()} disabled={localBusy || !adminToken} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium disabled:opacity-50">
+            <RefreshCw className={`h-3.5 w-3.5 ${localBusy ? 'animate-spin' : ''}`} /> Refresh local runtime
+          </button>
+        </div>
+
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          Ollama must be installed and running separately. Model downloads use internet and disk space. Review each model's license and hardware requirements before downloading.
+        </div>
+
+        <form onSubmit={pullLocalModel} className="flex flex-col sm:flex-row gap-2">
+          <input value={pullModelName} onChange={(event) => setPullModelName(event.target.value)} placeholder="Model name e.g. qwen2.5:0.5b" className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+          <button type="submit" disabled={!adminToken || !pullModelName.trim() || localBusy} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            <Download className="h-3.5 w-3.5" /> {localBusy ? 'Working…' : 'Download model'}
+          </button>
+        </form>
+
+        <div className="space-y-2">
+          <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-200">Installed local models ({localModels.length})</h3>
+          {localModels.length === 0 ? <p className="text-xs text-slate-500">No local models found. Start Ollama and download a model above.</p> : localModels.map((model) => (
+            <div key={model.name} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+              <button type="button" onClick={() => setLocalSelectedModel(model.name)} className="min-w-0 flex-1 text-left">
+                <span className="block truncate text-xs font-mono font-semibold text-slate-800 dark:text-slate-100">{model.name}</span>
+                <span className="text-[10px] text-slate-500">{model.parameterSize || model.family || 'Local model'} · {(model.size / (1024 ** 3)).toFixed(2)} GB {model.quantization ? `· ${model.quantization}` : ''}</span>
+              </button>
+              <button type="button" onClick={() => void deleteLocalModel(model.name)} disabled={localBusy} aria-label={`Delete ${model.name}`} className="rounded-md p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:hover:bg-rose-500/10"><Trash2 className="h-3.5 w-3.5" /></button>
+            </div>
+          ))}
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <select aria-label="Local model for test" value={localSelectedModel} onChange={(event) => setLocalSelectedModel(event.target.value)} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+            <option value="">Select an installed model</option>
+            {localModels.map((model) => <option key={model.name} value={model.name}>{model.name}</option>)}
+          </select>
+          <button type="button" onClick={() => void runLocalTest()} disabled={!localSelectedModel || !localPrompt.trim() || localBusy} className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900">Test local model</button>
+        </div>
+        <textarea rows={2} value={localPrompt} onChange={(event) => setLocalPrompt(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+        {localError && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{localError}</p>}
+        {localOutput && <div className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed dark:border-slate-800 dark:bg-slate-900">{localOutput}</div>}
       </section>
 
       {/* Provider Catalog Grid */}
@@ -268,7 +432,7 @@ export default function AiProvidersPanel({
 
           <button
             type="submit"
-            disabled={runningTest || !testPrompt.trim()}
+            disabled={runningTest || !testPrompt.trim() || !adminToken}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
           >
             {runningTest ? (

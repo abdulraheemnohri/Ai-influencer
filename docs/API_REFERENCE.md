@@ -64,7 +64,11 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 | `/api/ai/trends` | `POST` | Real-time platform trend tracking with velocity & sponsor safety checks |
 | `/api/ai/match` | `POST` | Brand & sponsor matching analysis |
 | `/api/ai/deep-research` | `POST` | Multi-step deep creator market research |
-| `/api/ai/providers` | `GET` | Lists Gemini Free/Pro + OpenAI/Anthropic/Groq/OpenRouter/Mistral availability (`configured: boolean`) |
+| `/api/local-ai` | `GET` | Lists installed Ollama models and local runtime availability (admin token required) |
+| `/api/local-ai` | `POST` | Explicitly pulls a model or runs local-only chat inference (admin token + same-origin required) |
+| `/api/local-ai` | `DELETE` | Deletes an installed local model (admin token + same-origin required) |
+| `/api/ai/providers` | `POST` | Tests a selected cloud or local provider (admin token + same-origin required) |
+| `/api/ai/providers` | `GET` | Lists Gemini Free/Pro + OpenAI/Anthropic/Groq/OpenRouter/Mistral/Ollama availability (`configured: boolean`) |
 | `/api/workflows/execute` | `POST` | Executes automated trigger → Decision 1 gate → AI provider → Auth gate pipeline |
 
 ---
@@ -101,11 +105,13 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 
 
 ### `POST /api/scheduler/notifications`
-Checks policy-cleared `Ready` posts against the configured workspace timezone, moves due drafts to `awaiting_creator`, and returns the updated queue. Client polling runs while the Scheduler screen is open.
+Checks policy-cleared `Ready` posts using the same tested workspace-timezone and daily-cap policy as the background worker. Queue promotion and audit rows are written atomically. Client polling runs while the Scheduler screen is open.
 
-### `POST /api/scheduler/manual`
-- **Body**: `{ postId: string, action: 'opened' | 'confirm' | 'skip' }`
-- **Behavior**: records creator activity; only `confirm` changes the post status to `Published`.
+### `GET /api/scheduler/manual-drafts` (admin token required)
+Lists manual drafts awaiting creator action by default. Supports `?state=active|published|skipped|all` and a bounded `?limit=1..250`. Returns sanitized draft records and active/published/skipped counts.
+
+### `POST /api/scheduler/manual-drafts/:id/:action` (admin token + same-origin required)
+The action is `opened`, `confirm`, or `skip`. The server checks the current queue state, takes a per-post dispatch lock, rejects repeated terminal actions, and commits the queue update plus audit row in one persistence write. Only `confirm` sets `Published`; `skip` creates a separate `Skipped` audit result. The legacy `POST /api/scheduler/manual` body endpoint remains as a compatibility alias.
 
 ### `GET | POST | DELETE /api/scheduler/browser`
 Returns the local browser feature status, opens a platform page in the persistent Playwright profile, or closes the browser session. Requires `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true` for launch. Mutating browser actions are restricted to same-origin localhost requests. It does not fill or submit posts; creator action remains required.

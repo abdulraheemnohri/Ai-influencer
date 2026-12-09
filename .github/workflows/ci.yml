@@ -2,7 +2,7 @@ name: PulseCraft CI
 
 on:
   push:
-    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy, feature/background-scheduler-worker]
+    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy, feature/background-scheduler-worker, feature/final-production-completion]
   pull_request:
     branches: [main]
 
@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 24.12.0
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       - name: Unit tests
@@ -32,6 +32,8 @@ jobs:
         run: >-
           npx eslint
           app/api/scheduler/manual/route.ts
+          app/api/scheduler/manual-drafts/route.ts
+          app/api/scheduler/manual-drafts/'[id]'/'[action]'/route.ts
           app/api/scheduler/notifications/route.ts
           app/api/scheduler/optimize/route.ts
           app/api/scheduler/browser/route.ts
@@ -48,6 +50,9 @@ jobs:
           components/InfluencerStudioApp.tsx
           components/SchedulerPanel.tsx
           lib/server-store.ts
+          lib/manual-publish.ts
+          lib/manual-publish-service.ts
+          lib/runtime-settings.ts
           lib/scheduler-persistence.ts
           lib/scheduler-time.ts
           lib/platform-policy.ts
@@ -75,6 +80,8 @@ jobs:
           tests/webhook-security.test.ts
           tests/publish-lock.test.ts
           tests/live-tickets.test.ts
+          tests/manual-publish.test.ts
+          tests/runtime-settings.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
           tests/platform-capabilities.test.ts
@@ -92,5 +99,8 @@ jobs:
 
       - name: Production server smoke test
         run: npm run smoke
+
+      - name: Verify npm package contents
+        run: npm run verify:package
         env:
           GEMINI_API_KEY: ci-placeholder
