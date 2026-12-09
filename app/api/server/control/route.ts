@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { timingSafeEqual } from 'node:crypto';
 import { basename, dirname, resolve } from 'node:path';
 import { existsSync, accessSync, constants } from 'node:fs';
 import { getPublishLogs, getServerControlConfig, getServerQueue, setServerControlConfig } from '@/lib/server-store';
@@ -12,10 +13,23 @@ function isLocalHost(req: NextRequest) {
   return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
 }
 
+function hasAdminToken(req: NextRequest) {
+  const expected = process.env.PULSECRAFT_ADMIN_TOKEN;
+  const supplied = req.headers.get('authorization')?.replace(/^Bearer\\s+/i, '');
+  if (!expected || !supplied) return false;
+  const left = Buffer.from(expected);
+  const right = Buffer.from(supplied);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function isSameOrigin(req: NextRequest) {
+  const origin = req.headers.get('origin');
+  return !!origin && new URL(origin).origin === req.nextUrl.origin;
+}
+
 function isLocalSameOrigin(req: NextRequest) {
   const isLocal = isLocalHost(req);
-  const origin = req.headers.get('origin');
-  return isLocal && !!origin && new URL(origin).origin === req.nextUrl.origin;
+  return isLocal && isSameOrigin(req);
 }
 
 function snapshot() {
@@ -56,6 +70,7 @@ function snapshot() {
       published: queue.filter((post) => post.status === 'Published').length,
     },
     logs: getPublishLogs().length,
+    recentLogs: getPublishLogs().slice(0, 10).map(({ id, platform, title, outcome, detail, timestamp }) => ({ id, platform, title, outcome, detail, timestamp })),
     config,
     environment: {
       nodeEnv: process.env.NODE_ENV || 'development',
@@ -68,14 +83,14 @@ function snapshot() {
 
 export async function GET(req: NextRequest) {
   // GET is read-only; browsers commonly omit Origin on same-origin GET requests.
-  if (!isLocalHost(req)) {
+  if (!isLocalHost(req) && !hasAdminToken(req)) {
     return NextResponse.json({ error: 'Server Control Center is available only from same-origin localhost.' }, { status: 403 });
   }
   return NextResponse.json(snapshot(), { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function PUT(req: NextRequest) {
-  if (!isLocalSameOrigin(req)) {
+  if (!isLocalSameOrigin(req) && !(hasAdminToken(req) && isSameOrigin(req))) {
     return NextResponse.json({ error: 'Server settings can only be changed from same-origin localhost.' }, { status: 403 });
   }
   try {
