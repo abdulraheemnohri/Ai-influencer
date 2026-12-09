@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  getDirectConnectorSession,
   getServerOAuthSession,
+  removeDirectConnectorSession,
   removeServerOAuthSession,
 } from '@/lib/server-store';
 import {
@@ -45,30 +47,43 @@ export async function POST(req: NextRequest) {
     const hasClientId = Boolean(process.env[envSpec.idEnv]?.trim());
     const hasClientSecret = Boolean(process.env[envSpec.secretEnv]?.trim());
     const session = getServerOAuthSession(platform);
+    const directConnector = getDirectConnectorSession(platform);
     const defaults = DEFAULT_PLATFORM_AUTHS.find((a) => a.platform === platform);
     const record = body.authRecord || defaults;
 
+    const directActive = Boolean(
+      directConnector ||
+        record?.status === 'Connected (Local Bridge)' ||
+        record?.status === 'Connected (Webhook)' ||
+        record?.status === 'Connected (Direct)'
+    );
+
     const checks = [
       {
-        name: 'Client ID Secret',
-        passed: hasClientId,
-        detail: hasClientId
-          ? `${envSpec.idEnv} loaded in server process.env`
-          : `Missing ${envSpec.idEnv} in Settings → Secrets`,
+        name: 'OAuth-Free Direct Connector',
+        passed: directActive,
+        detail: directConnector
+          ? `Active (${directConnector.mode === 'webhook' ? `Webhook: ${directConnector.webhookUrl}` : directConnector.mode === 'direct_token' ? 'Direct Access Token' : 'Self-Hosted Local Bridge'})`
+          : directActive
+          ? `Active (${record?.status})`
+          : 'Not activated yet — click Connect Without OAuth on the card',
       },
       {
-        name: 'Client Secret',
-        passed: hasClientSecret,
-        detail: hasClientSecret
-          ? `${envSpec.secretEnv} loaded in server process.env`
-          : `Missing ${envSpec.secretEnv} in Settings → Secrets`,
+        name: 'Optional OAuth Secrets',
+        passed: hasClientId && hasClientSecret,
+        detail:
+          hasClientId && hasClientSecret
+            ? `${envSpec.idEnv} & ${envSpec.secretEnv} loaded (OAuth optional)`
+            : 'Skipped — OAuth is optional when using Direct / Webhook / Local Bridge',
       },
       {
-        name: 'OAuth Token Session',
-        passed: Boolean(session?.hasAccessToken),
-        detail: session?.hasAccessToken
-          ? `Verified server OAuth session (${session.accountHandle || platform}) connected ${session.connectedAt.slice(0, 10)}`
-          : 'No live OAuth token exchanged yet (Connect via OAuth 2.0 or manage posts manually).',
+        name: 'Live Dispatch Channel',
+        passed: Boolean(directActive || session?.hasAccessToken),
+        detail: directActive
+          ? `Ready to publish without OAuth via ${directConnector?.mode || record?.connectorMode || 'local_bridge'}`
+          : session?.hasAccessToken
+          ? `Verified server OAuth session (${session.accountHandle || platform})`
+          : 'Connect via Direct Bridge, Webhook, or Direct Token (or OAuth).',
       },
       {
         name: 'Scope & Policy Validation',
@@ -82,6 +97,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       platform,
       oauthReady: hasClientId && hasClientSecret,
+      directActive,
       pkceSupported: envSpec.pkce,
       serverSession: session
         ? {
@@ -115,6 +131,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
   removeServerOAuthSession(platform);
+  removeDirectConnectorSession(platform);
   return NextResponse.json({
     platform,
     disconnected: true,

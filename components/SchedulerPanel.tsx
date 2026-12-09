@@ -301,7 +301,7 @@ export default function SchedulerPanel({
       }
       setPublishNotice(
         mode === 'live'
-          ? `Live OAuth dispatch finished: ${data.publishedCount ?? 0} post(s) published.`
+          ? `Live dispatch finished: ${data.publishedCount ?? 0} post(s) published via active connectors.`
           : `Confirmed manual publish: ${data.publishedCount ?? 0} post(s) marked Published.`
       );
     } catch (err) {
@@ -1166,7 +1166,7 @@ export default function SchedulerPanel({
               Scheduled Multi-Platform Queue ({visibleQueue.length})
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Synced with backend queue &amp; local workspace · Dispatch live via OAuth 2.0 or confirm manually published posts
+              Synced with backend queue &amp; local workspace · Dispatch live via Direct Connector (Local Bridge / Webhook / Token) or confirm manually
             </p>
           </div>
 
@@ -1207,7 +1207,7 @@ export default function SchedulerPanel({
               ) : (
                 <Send className="h-3.5 w-3.5" />
               )}
-              <span>Dispatch Live OAuth</span>
+              <span>Dispatch Live</span>
             </button>
 
             <button

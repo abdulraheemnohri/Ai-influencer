@@ -394,14 +394,25 @@ export type AuthApprovalMode =
   | 'Read-Only Monitor';
 
 export type AuthConnectionStatus =
+  | 'Connected (Direct)'
+  | 'Connected (Webhook)'
+  | 'Connected (Local Bridge)'
   | 'Connected (OAuth)'
   | 'Delegated Workspace'
   | 'Needs App Keys'
   | 'Revoked';
 
+export type DirectConnectorMode =
+  | 'local_bridge'
+  | 'webhook'
+  | 'direct_token'
+  | 'oauth';
+
 export interface PlatformAuthRecord {
   platform: SocialPlatform;
   status: AuthConnectionStatus;
+  connectorMode?: DirectConnectorMode;
+  webhookUrl?: string;
   accountHandle: string;
   scopes: string[];
   availableScopes?: string[];

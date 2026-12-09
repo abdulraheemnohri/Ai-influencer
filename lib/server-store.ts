@@ -1,6 +1,7 @@
 import {
   DEFAULT_PROJECT_CONFIG,
   DEFAULT_SCHEDULED_POSTS,
+  type DirectConnectorMode,
   type ProjectControlConfig,
   type PublishLogEntry,
   type ScheduledPost,
@@ -30,10 +31,31 @@ export interface SanitizedOAuthSession {
   hasRefreshToken: boolean;
 }
 
+export interface DirectConnectorSession {
+  platform: SocialPlatform;
+  mode: Exclude<DirectConnectorMode, 'oauth'>;
+  accountHandle?: string;
+  webhookUrl?: string;
+  hasAccessToken: boolean;
+  connectedAt: string;
+  // Tokens remain strictly server-side and are never serialized to client responses
+  _accessToken?: string;
+}
+
+export interface SanitizedDirectConnectorSession {
+  platform: SocialPlatform;
+  mode: Exclude<DirectConnectorMode, 'oauth'>;
+  accountHandle?: string;
+  webhookUrl?: string;
+  hasAccessToken: boolean;
+  connectedAt: string;
+}
+
 interface PulseCraftServerState {
   queue: ScheduledPost[];
   publishLogs: PublishLogEntry[];
   oauthSessions: Partial<Record<SocialPlatform, ServerOAuthSession>>;
+  directConnectors: Partial<Record<SocialPlatform, DirectConnectorSession>>;
   projectConfig: ProjectControlConfig;
 }
 
@@ -47,8 +69,12 @@ function getStore(): PulseCraftServerState {
       queue: [...DEFAULT_SCHEDULED_POSTS],
       publishLogs: [],
       oauthSessions: {},
+      directConnectors: {},
       projectConfig: { ...DEFAULT_PROJECT_CONFIG },
     };
+  }
+  if (!globalForStore.__pulsecraftServerStore.directConnectors) {
+    globalForStore.__pulsecraftServerStore.directConnectors = {};
   }
   return globalForStore.__pulsecraftServerStore;
 }
@@ -151,6 +177,45 @@ export function listSanitizedOAuthSessions(): Partial<
       expiresAt: value.expiresAt,
       hasAccessToken: value.hasAccessToken,
       hasRefreshToken: value.hasRefreshToken,
+    };
+  }
+  return out;
+}
+
+export function saveDirectConnectorSession(
+  session: DirectConnectorSession
+): void {
+  const store = getStore();
+  store.directConnectors[session.platform] = session;
+}
+
+export function removeDirectConnectorSession(platform: SocialPlatform): void {
+  const store = getStore();
+  delete store.directConnectors[platform];
+}
+
+export function getDirectConnectorSession(
+  platform: SocialPlatform
+): DirectConnectorSession | undefined {
+  return getStore().directConnectors[platform];
+}
+
+export function listSanitizedDirectConnectors(): Partial<
+  Record<SocialPlatform, SanitizedDirectConnectorSession>
+> {
+  const connectors = getStore().directConnectors;
+  const out: Partial<Record<SocialPlatform, SanitizedDirectConnectorSession>> =
+    {};
+  for (const [key, value] of Object.entries(connectors)) {
+    if (!value) continue;
+    const p = key as SocialPlatform;
+    out[p] = {
+      platform: value.platform,
+      mode: value.mode,
+      accountHandle: value.accountHandle,
+      webhookUrl: value.webhookUrl,
+      hasAccessToken: value.hasAccessToken,
+      connectedAt: value.connectedAt,
     };
   }
   return out;

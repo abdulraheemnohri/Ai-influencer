@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
-import { listSanitizedOAuthSessions } from '@/lib/server-store';
+import {
+  listSanitizedDirectConnectors,
+  listSanitizedOAuthSessions,
+} from '@/lib/server-store';
 import {
   DEFAULT_PLATFORM_AUTHS,
   PLATFORMS,
@@ -138,6 +141,7 @@ export async function GET(req: NextRequest) {
     : '/api/auth/platforms/callback';
 
   const serverSessions = listSanitizedOAuthSessions();
+  const directConnectors = listSanitizedDirectConnectors();
 
   const platforms = PLATFORMS.map((platform) => {
     const meta = PLATFORM_OAUTH_ENV[platform];
@@ -160,6 +164,7 @@ export async function GET(req: NextRequest) {
       setupSteps: meta.setupSteps,
       defaultScopes: defaults?.availableScopes || defaults?.scopes || [],
       serverSession: serverSessions[platform] || null,
+      directConnector: directConnectors[platform] || null,
     };
   });
 

@@ -135,8 +135,8 @@ const NAV_ITEMS: Array<{
   },
   {
     id: 'auth',
-    label: 'Platform Auth',
-    shortLabel: 'Auth',
+    label: 'Platform Connectors',
+    shortLabel: 'Connectors',
     icon: <KeyRound className="h-4 w-4" />,
   },
   {

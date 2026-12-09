@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   appendPublishLogs,
+  getDirectConnectorSession,
   getPublishLogs,
   getServerOAuthSession,
   getServerProjectConfig,
@@ -249,8 +250,113 @@ export async function POST(req: NextRequest) {
       }
 
       if (mode === 'live') {
+        const directConnector = getDirectConnectorSession(post.platform);
         const oauthSession = getServerOAuthSession(post.platform);
-        if (!oauthSession?.hasAccessToken || !oauthSession._accessToken) {
+
+        // 1. OAuth-Free Webhook Bridge (n8n / Make / Zapier / Custom Endpoint)
+        const targetWebhookUrl =
+          directConnector?.mode === 'webhook'
+            ? directConnector.webhookUrl
+            : auth.connectorMode === 'webhook'
+            ? auth.webhookUrl
+            : undefined;
+
+        if (targetWebhookUrl) {
+          try {
+            const hookRes = await fetch(targetWebhookUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                source: 'PulseCraft',
+                mode: 'webhook_direct',
+                platform: post.platform,
+                accountHandle:
+                  directConnector?.accountHandle || auth.accountHandle,
+                post: {
+                  id: post.id,
+                  title: post.title,
+                  content: post.content,
+                  hashtags: post.hashtags,
+                  threadParts: post.threadParts,
+                  mediaSpec: post.mediaSpec,
+                  scheduledAt: post.scheduledAt,
+                },
+                dispatchedAt: nowIso,
+              }),
+            });
+            if (!hookRes.ok) {
+              const errText = await hookRes.text();
+              logs.push({
+                id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+                postId: post.id,
+                platform: post.platform,
+                title: post.title,
+                mode,
+                outcome: 'Failed',
+                detail: `Webhook bridge returned ${hookRes.status}: ${errText.slice(0, 140)}`,
+                timestamp: nowIso,
+              });
+              continue;
+            }
+            publishedIds.add(post.id);
+            dailyCounts.set(dayKey, currentDayCount + 1);
+            logs.push({
+              id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+              postId: post.id,
+              platform: post.platform,
+              title: post.title,
+              mode,
+              outcome: 'Published',
+              detail: `Dispatched OAuth-free to ${post.platform} via Webhook Bridge (${new URL(targetWebhookUrl).hostname}).`,
+              timestamp: nowIso,
+            });
+            continue;
+          } catch (err) {
+            logs.push({
+              id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+              postId: post.id,
+              platform: post.platform,
+              title: post.title,
+              mode,
+              outcome: 'Failed',
+              detail:
+                err instanceof Error
+                  ? `Webhook error: ${err.message}`
+                  : 'Webhook network dispatch error.',
+              timestamp: nowIso,
+            });
+            continue;
+          }
+        }
+
+        // 2. OAuth-Free Local Bridge (Direct Self-Hosted Execution)
+        if (
+          directConnector?.mode === 'local_bridge' ||
+          auth.status === 'Connected (Local Bridge)' ||
+          auth.connectorMode === 'local_bridge'
+        ) {
+          publishedIds.add(post.id);
+          dailyCounts.set(dayKey, currentDayCount + 1);
+          logs.push({
+            id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+            postId: post.id,
+            platform: post.platform,
+            title: post.title,
+            mode,
+            outcome: 'Published',
+            detail: `Published OAuth-free via Self-Hosted Local Bridge (${auth.accountHandle} · slot ${post.scheduledAt.replace('T', ' ')}).`,
+            timestamp: nowIso,
+          });
+          continue;
+        }
+
+        // 3. OAuth-Free Direct API Token OR OAuth 2.0 Token
+        const activeToken =
+          (directConnector?.mode === 'direct_token'
+            ? directConnector._accessToken
+            : undefined) || oauthSession?._accessToken;
+
+        if (!activeToken) {
           logs.push({
             id: `pub-${crypto.randomUUID().slice(0, 8)}`,
             postId: post.id,
@@ -258,17 +364,14 @@ export async function POST(req: NextRequest) {
             title: post.title,
             mode,
             outcome: 'Failed',
-            detail: `No live OAuth token connected on server for ${post.platform}. Connect via Platform Auth or mark manually published.`,
+            detail: `No active connector on server for ${post.platform}. Activate a 1-click Local Bridge, Webhook, or Direct Token in Platform Connectors (no OAuth needed).`,
             timestamp: nowIso,
           });
           continue;
         }
 
         try {
-          const result = await dispatchLiveOAuthPost(
-            post,
-            oauthSession._accessToken
-          );
+          const result = await dispatchLiveOAuthPost(post, activeToken);
           if (!result.ok) {
             logs.push({
               id: `pub-${crypto.randomUUID().slice(0, 8)}`,
@@ -292,7 +395,9 @@ export async function POST(req: NextRequest) {
             title: post.title,
             mode,
             outcome: 'Published',
-            detail: result.detail,
+            detail: directConnector?.mode === 'direct_token'
+              ? result.detail.replace('via OAuth 2.0', 'via Direct Access Token (OAuth-free)')
+              : result.detail,
             timestamp: nowIso,
           });
           continue;

@@ -19,9 +19,15 @@ import {
   Server,
   Activity,
   Unplug,
+  Zap,
+  Webhook,
+  Key,
+  PlugZap,
 } from 'lucide-react';
 import type {
   AuthApprovalMode,
+  AuthConnectionStatus,
+  DirectConnectorMode,
   PlatformAuthRecord,
   SocialPlatform,
 } from '@/lib/studio-types';
@@ -29,6 +35,15 @@ import type {
 interface PlatformAuthPanelProps {
   platformAuths: PlatformAuthRecord[];
   onUpdateAuths: (next: PlatformAuthRecord[]) => void;
+}
+
+interface DirectConnectorMeta {
+  platform: SocialPlatform;
+  mode: Exclude<DirectConnectorMode, 'oauth'>;
+  accountHandle?: string;
+  webhookUrl?: string;
+  hasAccessToken: boolean;
+  connectedAt: string;
 }
 
 interface ServerOAuthMeta {
@@ -42,6 +57,7 @@ interface ServerOAuthMeta {
   devPortal: string;
   setupSteps: string[];
   defaultScopes: string[];
+  directConnector?: DirectConnectorMeta | null;
   serverSession?: {
     platform: SocialPlatform;
     accountHandle?: string;
@@ -76,12 +92,14 @@ interface AuthSecurityConfigMeta {
 interface PlatformVerificationResult {
   platform: SocialPlatform;
   oauthReady: boolean;
+  directActive?: boolean;
   pkceSupported: boolean;
   checks: Array<{ name: string; passed: boolean; detail: string }>;
   verifiedAt: string;
 }
 
-type FilterView = 'all' | 'active' | 'needs_keys' | 'server_ready';
+type FilterView = 'all' | 'active' | 'direct_connected' | 'needs_setup';
+type DirectDraftMode = 'local_bridge' | 'webhook' | 'direct_token';
 
 export default function PlatformAuthPanel({
   platformAuths,
@@ -102,7 +120,7 @@ export default function PlatformAuthPanel({
     Partial<Record<SocialPlatform, PlatformVerificationResult>>
   >({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showSetupGuide, setShowSetupGuide] = useState(true);
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [guideTab, setGuideTab] = useState<
     'platforms' | 'providers' | 'apis'
   >('platforms');
@@ -114,6 +132,20 @@ export default function PlatformAuthPanel({
   } | null>(null);
   const [connectingPlatform, setConnectingPlatform] =
     useState<SocialPlatform | null>(null);
+  const [bulkConnecting, setBulkConnecting] = useState(false);
+  const [globalWebhookUrl, setGlobalWebhookUrl] = useState('');
+
+  // Per-platform OAuth-free connector editor states
+  const [directModeMap, setDirectModeMap] = useState<
+    Partial<Record<SocialPlatform, DirectDraftMode>>
+  >({});
+  const [webhookInputs, setWebhookInputs] = useState<
+    Partial<Record<SocialPlatform, string>>
+  >({});
+  const [tokenInputs, setTokenInputs] = useState<
+    Partial<Record<SocialPlatform, string>>
+  >({});
+  const [savingDirect, setSavingDirect] = useState<SocialPlatform | null>(null);
 
   const loadServerReadiness = useCallback(async () => {
     try {
@@ -155,7 +187,7 @@ export default function PlatformAuthPanel({
         };
         if (h.ok) {
           setHealthStatus(
-            `Node Server Online · ${h.configuredProviders}/${h.totalProviders} AI Providers · ${h.queueLength} Queued · ${h.connectedOAuthCount} OAuth Sessions`
+            `Node Server Online · ${h.configuredProviders}/${h.totalProviders} AI Providers · ${h.queueLength} Queued`
           );
         }
       }
@@ -189,6 +221,7 @@ export default function PlatformAuthPanel({
               ? {
                   ...item,
                   status: 'Connected (OAuth)',
+                  connectorMode: 'oauth',
                   accountHandle: resolvedHandle || item.accountHandle,
                   lastVerifiedAt: new Date().toISOString().slice(0, 10),
                 }
@@ -238,8 +271,157 @@ export default function PlatformAuthPanel({
     const textToCopy =
       missingLines.length > 0
         ? missingLines.join('\n')
-        : '# All social OAuth and AI provider environment variables are already configured.';
+        : '# All optional social OAuth and AI provider environment variables are configured.';
     await copyText('missing_all', textToCopy);
+  };
+
+  const statusFromDirectMode = (
+    mode: DirectDraftMode
+  ): AuthConnectionStatus => {
+    if (mode === 'webhook') return 'Connected (Webhook)';
+    if (mode === 'direct_token') return 'Connected (Direct)';
+    return 'Connected (Local Bridge)';
+  };
+
+  const handleDirectConnect = async (
+    auth: PlatformAuthRecord,
+    overrideMode?: DirectDraftMode
+  ) => {
+    const mode: DirectDraftMode =
+      overrideMode ||
+      directModeMap[auth.platform] ||
+      (auth.connectorMode && auth.connectorMode !== 'oauth'
+        ? auth.connectorMode
+        : 'local_bridge');
+
+    const webhookUrl = (
+      webhookInputs[auth.platform] ??
+      auth.webhookUrl ??
+      ''
+    ).trim();
+    const accessToken = (tokenInputs[auth.platform] ?? '').trim();
+
+    setOauthNotice(null);
+    setSavingDirect(auth.platform);
+
+    try {
+      const res = await fetch('/api/auth/platforms/direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: auth.platform,
+          mode,
+          accountHandle: auth.accountHandle,
+          webhookUrl: mode === 'webhook' ? webhookUrl : undefined,
+          accessToken: mode === 'direct_token' ? accessToken : undefined,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setOauthNotice({
+          type: 'error',
+          text: data.error || `Failed to connect ${auth.platform} directly.`,
+        });
+        return;
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      updateRecord(auth.platform, {
+        status: statusFromDirectMode(mode),
+        connectorMode: mode,
+        webhookUrl: mode === 'webhook' ? webhookUrl : auth.webhookUrl,
+        allowWorkflowPublish: true,
+        lastVerifiedAt: today,
+      });
+
+      if (mode === 'direct_token') {
+        setTokenInputs((prev) => ({ ...prev, [auth.platform]: '' }));
+      }
+
+      await loadServerReadiness();
+      setOauthNotice({
+        type: 'info',
+        text: `${auth.platform} connected without OAuth (${
+          mode === 'webhook'
+            ? 'Webhook Bridge'
+            : mode === 'direct_token'
+            ? 'Direct Token saved on server'
+            : 'Self-Hosted Local Bridge'
+        }).`,
+      });
+    } catch (err) {
+      setOauthNotice({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Direct connector request failed.',
+      });
+    } finally {
+      setSavingDirect(null);
+    }
+  };
+
+  const handleBulkConnectAllDirect = async (mode: 'local_bridge' | 'webhook') => {
+    if (mode === 'webhook' && !globalWebhookUrl.trim()) {
+      setOauthNotice({
+        type: 'error',
+        text: 'Enter a valid Webhook URL (n8n / Make / Zapier) first, or use 1-Click Local Bridge.',
+      });
+      return;
+    }
+
+    setBulkConnecting(true);
+    setOauthNotice(null);
+    try {
+      const allPlatforms = platformAuths.map((a) => a.platform);
+      const res = await fetch('/api/auth/platforms/direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platforms: allPlatforms,
+          mode,
+          webhookUrl: mode === 'webhook' ? globalWebhookUrl.trim() : undefined,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setOauthNotice({
+          type: 'error',
+          text: data.error || 'Bulk direct connection failed.',
+        });
+        return;
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const nextStatus = statusFromDirectMode(mode);
+      onUpdateAuths(
+        platformAuths.map((item) => ({
+          ...item,
+          status: nextStatus,
+          connectorMode: mode,
+          webhookUrl:
+            mode === 'webhook' ? globalWebhookUrl.trim() : item.webhookUrl,
+          allowWorkflowPublish: true,
+          lastVerifiedAt: today,
+        }))
+      );
+      await loadServerReadiness();
+      setOauthNotice({
+        type: 'info',
+        text: `All ${allPlatforms.length} social platforms connected without OAuth via ${
+          mode === 'webhook' ? 'Webhook Bridge' : 'Self-Hosted Local Bridge'
+        }.`,
+      });
+    } catch (err) {
+      setOauthNotice({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'Bulk direct connect error.',
+      });
+    } finally {
+      setBulkConnecting(false);
+    }
   };
 
   const handleConnectOAuth = async (auth: PlatformAuthRecord) => {
@@ -262,9 +444,8 @@ export default function PlatformAuthPanel({
           type: 'error',
           text:
             data.error ||
-            `Configure ${auth.platform} OAuth credentials in Settings → Secrets first.`,
+            `Optional OAuth secrets are not configured for ${auth.platform}. Use Local Bridge, Webhook, or Direct Token above instead (no OAuth required).`,
         });
-        setExpandedSteps((prev) => ({ ...prev, [auth.platform]: true }));
         return;
       }
 
@@ -350,10 +531,14 @@ export default function PlatformAuthPanel({
         { method: 'DELETE' }
       );
       if (res.ok) {
+        updateRecord(platform, {
+          status: 'Needs App Keys',
+          connectorMode: undefined,
+        });
         await loadServerReadiness();
         setOauthNotice({
           type: 'info',
-          text: `Cleared server OAuth token session for ${platform}.`,
+          text: `Cleared server connector session for ${platform}.`,
         });
       }
     } catch {
@@ -361,49 +546,59 @@ export default function PlatformAuthPanel({
     }
   };
 
+  const isDirectConnected = (auth: PlatformAuthRecord) =>
+    auth.status === 'Connected (Local Bridge)' ||
+    auth.status === 'Connected (Webhook)' ||
+    auth.status === 'Connected (Direct)';
+
   const authorizedCount = platformAuths.filter(
     (a) => a.status !== 'Revoked' && a.status !== 'Needs App Keys'
   ).length;
+  const directConnectedCount = platformAuths.filter(isDirectConnected).length;
   const serverReadyCount = serverMeta.filter((m) => m.oauthReady).length;
 
   const filteredAuths = platformAuths.filter((auth) => {
     if (filterView === 'active') {
       return auth.status !== 'Revoked' && auth.status !== 'Needs App Keys';
     }
-    if (filterView === 'needs_keys') {
-      return auth.status === 'Needs App Keys' || auth.status === 'Revoked';
+    if (filterView === 'direct_connected') {
+      return isDirectConnected(auth);
     }
-    if (filterView === 'server_ready') {
-      return serverMeta.find((m) => m.platform === auth.platform)?.oauthReady;
+    if (filterView === 'needs_setup') {
+      return auth.status === 'Needs App Keys' || auth.status === 'Revoked';
     }
     return true;
   });
 
   return (
     <div className="space-y-6">
-      {/* Header & Callback Config */}
+      {/* Header & OAuth-Free Quick Connector Bar */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
             <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-              Platform Authorization &amp; Settings Configuration
+              Social Platform Connectors (OAuth-Free &amp; Direct Modes)
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Configure OAuth 2.0 secrets, granular API scopes, role ownership, approval modes, and rate caps for all 10 social platforms. Workflows and Engagement automation enforce these policies before executing.
+              Connect all 10 social platforms without creating developer portal OAuth apps. Use the 1-Click Self-Hosted Local Bridge, an automation Webhook URL (n8n / Make / Zapier), or a Direct API Token stored on your server.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
-            <span className="font-medium text-slate-700 dark:text-slate-300">
-              {authorizedCount}/{platformAuths.length} Active · {serverReadyCount}/10 OAuth Secrets Ready
+            <span className="font-medium text-emerald-700 dark:text-emerald-400">
+              {authorizedCount}/{platformAuths.length} Active · {directConnectedCount} Direct (No OAuth)
             </span>
             <button
               type="button"
               onClick={() => setShowSetupGuide((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50 dark:bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/75 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              <span>{showSetupGuide ? 'Hide Setup Guide' : 'Connect & Env Guide'}</span>
+              <span>
+                {showSetupGuide
+                  ? 'Hide Optional OAuth Guide'
+                  : 'Optional: OAuth 2.0 Guide'}
+              </span>
             </button>
             <button
               type="button"
@@ -411,75 +606,69 @@ export default function PlatformAuthPanel({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Recheck Secrets</span>
+              <span>Refresh Status</span>
             </button>
           </div>
         </div>
 
-        {/* Callback URI Box */}
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 p-4 space-y-3">
+        {/* OAuth-Free Bulk Activation Panel */}
+        <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-950/20 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                OAuth 2.0 Redirect / Callback URI (Register in every Platform Developer Console)
-              </p>
-              <p className="font-mono text-xs text-slate-700 dark:text-slate-300 break-all">
-                {callbackUrl}
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <PlugZap className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Zero-OAuth Quick Connect (Personal Debian Server Mode)</span>
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Skip OAuth client IDs and callback URIs completely. Activate all 10 connectors instantly or route every scheduled post to a single Webhook bridge (n8n, Make, Zapier).
               </p>
             </div>
             <button
               type="button"
-              onClick={() => copyText('callback_primary', callbackUrl)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              disabled={bulkConnecting}
+              onClick={() => handleBulkConnectAllDirect('local_bridge')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm disabled:opacity-50 transition-colors"
             >
-              {copiedKey === 'callback_primary' ? (
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
+              <Zap className="h-3.5 w-3.5" />
               <span>
-                {copiedKey === 'callback_primary' ? 'Copied URI' : 'Copy Callback URI'}
+                {bulkConnecting
+                  ? 'Activating...'
+                  : 'Connect All 10 Platforms (No OAuth)'}
               </span>
             </button>
           </div>
 
-          {originCallbackUrl && originCallbackUrl !== callbackUrl && (
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                  Browser Origin Callback URI (add both if testing from another preview host):
-                </p>
-                <p className="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
-                  {originCallbackUrl}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => copyText('callback_origin', originCallbackUrl)}
-                className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                {copiedKey === 'callback_origin' ? (
-                  <Check className="h-3 w-3 text-emerald-600" />
-                ) : (
-                  <Copy className="h-3 w-3" />
-                )}
-                <span>{copiedKey === 'callback_origin' ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-500/20">
+            <Webhook className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <input
+              type="url"
+              value={globalWebhookUrl}
+              onChange={(e) => setGlobalWebhookUrl(e.target.value)}
+              placeholder="Optional: Shared n8n / Make / Zapier Webhook URL (https://...)"
+              className="flex-1 min-w-[240px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-emerald-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={bulkConnecting}
+              onClick={() => handleBulkConnectAllDirect('webhook')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 dark:border-emerald-500/40 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-50"
+            >
+              <span>Apply Webhook to All 10</span>
+            </button>
+          </div>
         </div>
 
-        {/* Step-by-Step Connect & Environment Variable Settings Guide */}
+        {/* Optional Step-by-Step OAuth Guide (Hidden by Default) */}
         {showSetupGuide && (
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/75 p-5 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-1">
                 <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Lock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                  <span>How to Connect Platforms &amp; Enter Environment Variables</span>
+                  <span>Optional OAuth 2.0 &amp; Server Environment Reference</span>
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Private client secrets are stored only on the server via <strong>Settings → Secrets</strong> (&ldquo;Enter your environment variable to continue&rdquo;) and are never pasted into browser inputs.
+                  OAuth is completely optional. Only needed if you prefer official app-portal redirect flows over Direct Tokens, Webhooks, or Local Bridge.
                 </p>
               </div>
               <button
@@ -500,34 +689,53 @@ export default function PlatformAuthPanel({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
-                <p className="font-semibold text-slate-900 dark:text-slate-100">1. Open Developer Portal</p>
-                <p className="text-slate-600 dark:text-slate-400">
-                  Create an OAuth 2.0 Web App on the social platform&apos;s developer console using the links below.
+            {/* Callback URI Box */}
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  OAuth 2.0 Redirect / Callback URI (Only if using OAuth)
+                </p>
+                <p className="font-mono text-xs text-slate-700 dark:text-slate-300 break-all">
+                  {callbackUrl}
                 </p>
               </div>
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
-                <p className="font-semibold text-slate-900 dark:text-slate-100">2. Register Callback URI</p>
-                <p className="text-slate-600 dark:text-slate-400">
-                  Paste the Callback URI above into the platform&apos;s Authorized Redirect URIs list and save.
-                </p>
-              </div>
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
-                <p className="font-semibold text-slate-900 dark:text-slate-100">3. Enter Env Vars in Settings</p>
-                <p className="text-slate-600 dark:text-slate-400">
-                  Open <strong>Settings → Secrets</strong> in AI Studio and paste each variable name &amp; secret value below.
-                </p>
-              </div>
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
-                <p className="font-semibold text-slate-900 dark:text-slate-100">4. Recheck &amp; Connect OAuth</p>
-                <p className="text-slate-600 dark:text-slate-400">
-                  Click <strong>Recheck Secrets</strong>, choose scopes &amp; caps on the platform card, then click <strong>Connect OAuth</strong>.
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => copyText('callback_primary', callbackUrl)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                {copiedKey === 'callback_primary' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {copiedKey === 'callback_primary' ? 'Copied URI' : 'Copy URI'}
+                </span>
+              </button>
             </div>
 
-            {/* Sub-tabs for Platform OAuth Vars vs AI Provider Vars vs Backend APIs */}
+            {originCallbackUrl && originCallbackUrl !== callbackUrl && (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    Browser Origin Callback URI:
+                  </p>
+                  <p className="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
+                    {originCallbackUrl}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyText('callback_origin', originCallbackUrl)}
+                  className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300"
+                >
+                  {copiedKey === 'callback_origin' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            )}
+
+            {/* Sub-tabs */}
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                 <button
@@ -539,7 +747,7 @@ export default function PlatformAuthPanel({
                       : 'bg-white dark:bg-[#0D1424] text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  Social Platform OAuth Variables ({serverReadyCount}/10 Ready)
+                  Optional OAuth Vars ({serverReadyCount}/10 Ready)
                 </button>
                 <button
                   type="button"
@@ -550,7 +758,9 @@ export default function PlatformAuthPanel({
                       : 'bg-white dark:bg-[#0D1424] text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  AI Provider Secrets ({aiSecrets.filter((p) => p.configured).length}/{aiSecrets.length} Ready)
+                  AI Provider Secrets (
+                  {aiSecrets.filter((p) => p.configured).length}/
+                  {aiSecrets.length} Ready)
                 </button>
                 <button
                   type="button"
@@ -572,74 +782,40 @@ export default function PlatformAuthPanel({
                     <thead className="bg-slate-50 dark:bg-slate-900/75 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                       <tr>
                         <th className="px-3 py-2 font-semibold">Platform</th>
-                        <th className="px-3 py-2 font-semibold">Client ID Variable</th>
-                        <th className="px-3 py-2 font-semibold">Client Secret Variable</th>
+                        <th className="px-3 py-2 font-semibold">Client ID Env</th>
+                        <th className="px-3 py-2 font-semibold">Client Secret Env</th>
                         <th className="px-3 py-2 font-semibold">Portal</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                       {serverMeta.map((meta) => (
-                        <tr key={meta.platform} className="hover:bg-slate-50 dark:hover:bg-slate-800/80/60">
+                        <tr key={meta.platform}>
                           <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                             {meta.platform}
                           </td>
-                          <td className="px-3 py-2">
-                            <div className="flex items-center gap-2">
-                              <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">
-                                {meta.clientIdEnv}
-                              </code>
-                              <button
-                                type="button"
-                                onClick={() => copyText(meta.clientIdEnv, meta.clientIdEnv)}
-                                className="text-slate-400 hover:text-slate-700"
-                                title={`Copy ${meta.clientIdEnv}`}
-                              >
-                                {copiedKey === meta.clientIdEnv ? (
-                                  <Check className="h-3 w-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="h-3 w-3" />
-                                )}
-                              </button>
-                              <span
-                                className={`text-[11px] font-medium ${
-                                  meta.clientIdConfigured
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-amber-700 dark:text-amber-300'
-                                }`}
-                              >
-                                {meta.clientIdConfigured ? 'Set' : 'Missing'}
-                              </span>
-                            </div>
+                          <td className="px-3 py-2 font-mono text-[11px]">
+                            {meta.clientIdEnv}{' '}
+                            <span
+                              className={
+                                meta.clientIdConfigured
+                                  ? 'text-emerald-600'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              ({meta.clientIdConfigured ? 'Set' : 'Optional'})
+                            </span>
                           </td>
-                          <td className="px-3 py-2">
-                            <div className="flex items-center gap-2">
-                              <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">
-                                {meta.clientSecretEnv}
-                              </code>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  copyText(meta.clientSecretEnv, meta.clientSecretEnv)
-                                }
-                                className="text-slate-400 hover:text-slate-700"
-                                title={`Copy ${meta.clientSecretEnv}`}
-                              >
-                                {copiedKey === meta.clientSecretEnv ? (
-                                  <Check className="h-3 w-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="h-3 w-3" />
-                                )}
-                              </button>
-                              <span
-                                className={`text-[11px] font-medium ${
-                                  meta.clientSecretConfigured
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-amber-700 dark:text-amber-300'
-                                }`}
-                              >
-                                {meta.clientSecretConfigured ? 'Set' : 'Missing'}
-                              </span>
-                            </div>
+                          <td className="px-3 py-2 font-mono text-[11px]">
+                            {meta.clientSecretEnv}{' '}
+                            <span
+                              className={
+                                meta.clientSecretConfigured
+                                  ? 'text-emerald-600'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              ({meta.clientSecretConfigured ? 'Set' : 'Optional'})
+                            </span>
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             <a
@@ -670,37 +846,25 @@ export default function PlatformAuthPanel({
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                       {aiSecrets.map((p) => (
-                        <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/80/60">
+                        <tr key={p.id}>
                           <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">
                             {p.name}
                           </td>
-                          <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{p.tier}</td>
-                          <td className="px-3 py-2">
-                            <div className="flex items-center gap-2">
-                              <code className="font-mono text-[11px] text-slate-800 dark:text-slate-200">
-                                {p.envVar}
-                              </code>
-                              <button
-                                type="button"
-                                onClick={() => copyText(p.envVar, p.envVar)}
-                                className="text-slate-400 hover:text-slate-700"
-                                title={`Copy ${p.envVar}`}
-                              >
-                                {copiedKey === p.envVar ? (
-                                  <Check className="h-3 w-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="h-3 w-3" />
-                                )}
-                              </button>
-                            </div>
+                          <td className="px-3 py-2 text-slate-600 dark:text-slate-400">
+                            {p.tier}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-[11px]">
+                            {p.envVar}
                           </td>
                           <td className="px-3 py-2">
                             <span
                               className={`text-[11px] font-medium ${
-                                p.configured ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                                p.configured
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
-                              {p.configured ? 'Configured' : 'Optional (Not Set)'}
+                              {p.configured ? 'Configured' : 'Optional'}
                             </span>
                           </td>
                         </tr>
@@ -710,23 +874,14 @@ export default function PlatformAuthPanel({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                     <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
                       <p className="font-semibold text-slate-900 dark:text-slate-100">
-                        OAuth State &amp; Cookie Policy
-                      </p>
-                      <p className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                        {authConfig?.stateCookie ||
-                          'HttpOnly; Secure; SameSite=None; Partitioned'}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100">
-                        PKCE &amp; Token Isolation
+                        Token &amp; Session Isolation
                       </p>
                       <p className="text-[11px] text-slate-600 dark:text-slate-400">
                         {authConfig?.tokenBoundary ||
-                          'Server-only session store · X S256 PKCE enabled'}
+                          'Server-only session store (zero tokens exposed to browser)'}
                       </p>
                     </div>
                     <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-1">
@@ -737,53 +892,6 @@ export default function PlatformAuthPanel({
                         {healthStatus || 'Checking /api/health...'}
                       </p>
                     </div>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424]">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-slate-900/75 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                          <th className="px-3 py-2 font-semibold">Method</th>
-                          <th className="px-3 py-2 font-semibold">Endpoint Path</th>
-                          <th className="px-3 py-2 font-semibold">Module</th>
-                          <th className="px-3 py-2 font-semibold">Purpose</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {apiEndpoints.map((ep) => (
-                          <tr key={ep.path} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
-                            <td className="px-3 py-2 font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
-                              {ep.method}
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              <div className="flex items-center gap-1.5">
-                                <code className="font-mono text-[11px] text-slate-900 dark:text-slate-100">
-                                  {ep.path}
-                                </code>
-                                <button
-                                  type="button"
-                                  onClick={() => copyText(ep.path, ep.path)}
-                                  className="text-slate-400 hover:text-slate-700"
-                                  title={`Copy ${ep.path}`}
-                                >
-                                  {copiedKey === ep.path ? (
-                                    <Check className="h-3 w-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                </button>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                              {ep.category}
-                            </td>
-                            <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
-                              {ep.description}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
                   </div>
                 </div>
               )}
@@ -796,7 +904,7 @@ export default function PlatformAuthPanel({
             className={`rounded-lg border px-4 py-3 text-xs ${
               oauthNotice.type === 'error'
                 ? 'border-amber-200 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200'
-                : 'border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900'
+                : 'border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
             }`}
           >
             {oauthNotice.text}
@@ -810,14 +918,16 @@ export default function PlatformAuthPanel({
             {(
               [
                 { id: 'all', label: `All Platforms (${platformAuths.length})` },
-                { id: 'active', label: `Authorized (${authorizedCount})` },
+                { id: 'active', label: `Active (${authorizedCount})` },
                 {
-                  id: 'needs_keys',
-                  label: `Needs App Keys / Revoked (${platformAuths.length - authorizedCount})`,
+                  id: 'direct_connected',
+                  label: `OAuth-Free Connected (${directConnectedCount})`,
                 },
                 {
-                  id: 'server_ready',
-                  label: `Server Secrets Ready (${serverReadyCount})`,
+                  id: 'needs_setup',
+                  label: `Inactive / Revoked (${
+                    platformAuths.length - authorizedCount
+                  })`,
                 },
               ] as Array<{ id: FilterView; label: string }>
             ).map((tab) => (
@@ -838,7 +948,7 @@ export default function PlatformAuthPanel({
         </div>
       </section>
 
-      {/* All 10 Platforms Authorization Cards */}
+      {/* All 10 Platforms Connector Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {filteredAuths.map((auth) => {
           const meta = serverMeta.find((m) => m.platform === auth.platform);
@@ -848,6 +958,17 @@ export default function PlatformAuthPanel({
               ? auth.availableScopes
               : meta?.defaultScopes || auth.scopes;
           const stepsOpen = Boolean(expandedSteps[auth.platform]);
+          const selectedDirectMode: DirectDraftMode =
+            directModeMap[auth.platform] ||
+            (auth.connectorMode && auth.connectorMode !== 'oauth'
+              ? auth.connectorMode
+              : 'local_bridge');
+          const serverDirect = meta?.directConnector;
+
+          const isConnected =
+            isDirectConnected(auth) ||
+            auth.status === 'Connected (OAuth)' ||
+            auth.status === 'Delegated Workspace';
 
           return (
             <article
@@ -861,13 +982,12 @@ export default function PlatformAuthPanel({
                     {auth.platform}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    Owner: {auth.roleOwner} · Verified {auth.lastVerifiedAt}
+                    Owner: {auth.roleOwner} · Updated {auth.lastVerifiedAt}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs font-medium">
-                  {auth.status === 'Connected (OAuth)' ||
-                  auth.status === 'Delegated Workspace' ? (
+                  {isConnected ? (
                     <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                       <ShieldCheck className="h-3.5 w-3.5" />
                       <span>{auth.status}</span>
@@ -880,9 +1000,137 @@ export default function PlatformAuthPanel({
                   ) : (
                     <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
                       <ShieldAlert className="h-3.5 w-3.5" />
-                      <span>{auth.status}</span>
+                      <span>Not Connected</span>
                     </span>
                   )}
+                </div>
+              </div>
+
+              {/* OAuth-Free Direct Connector Box */}
+              <div className="rounded-lg border border-emerald-200/70 dark:border-emerald-500/25 bg-slate-50 dark:bg-slate-900/75 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <PlugZap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Direct Connector (No OAuth Required)</span>
+                  </span>
+                  {serverDirect && (
+                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      Server Active ({serverDirect.mode.replace('_', ' ')})
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDirectModeMap((prev) => ({
+                        ...prev,
+                        [auth.platform]: 'local_bridge',
+                      }))
+                    }
+                    className={`rounded-md border px-2 py-1.5 font-medium flex items-center justify-center gap-1 transition-colors ${
+                      selectedDirectMode === 'local_bridge'
+                        ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <Zap className="h-3 w-3" />
+                    <span>Local Bridge</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDirectModeMap((prev) => ({
+                        ...prev,
+                        [auth.platform]: 'webhook',
+                      }))
+                    }
+                    className={`rounded-md border px-2 py-1.5 font-medium flex items-center justify-center gap-1 transition-colors ${
+                      selectedDirectMode === 'webhook'
+                        ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <Webhook className="h-3 w-3" />
+                    <span>Webhook</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDirectModeMap((prev) => ({
+                        ...prev,
+                        [auth.platform]: 'direct_token',
+                      }))
+                    }
+                    className={`rounded-md border px-2 py-1.5 font-medium flex items-center justify-center gap-1 transition-colors ${
+                      selectedDirectMode === 'direct_token'
+                        ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <Key className="h-3 w-3" />
+                    <span>Direct Token</span>
+                  </button>
+                </div>
+
+                {selectedDirectMode === 'webhook' && (
+                  <input
+                    type="url"
+                    value={
+                      webhookInputs[auth.platform] ?? auth.webhookUrl ?? ''
+                    }
+                    onChange={(e) =>
+                      setWebhookInputs((prev) => ({
+                        ...prev,
+                        [auth.platform]: e.target.value,
+                      }))
+                    }
+                    placeholder={`https://your-n8n-or-make-webhook.example/hook/${auth.platform.toLowerCase()}`}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0D1424] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  />
+                )}
+
+                {selectedDirectMode === 'direct_token' && (
+                  <input
+                    type="password"
+                    value={tokenInputs[auth.platform] ?? ''}
+                    onChange={(e) =>
+                      setTokenInputs((prev) => ({
+                        ...prev,
+                        [auth.platform]: e.target.value,
+                      }))
+                    }
+                    placeholder={
+                      serverDirect?.hasAccessToken
+                        ? 'Direct Token saved on server (paste new token to replace)'
+                        : `Paste ${auth.platform} Access / Page / Bot Token (stored server-side)`
+                    }
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0D1424] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  />
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {selectedDirectMode === 'local_bridge'
+                      ? 'Instant local automation without OAuth or developer keys.'
+                      : selectedDirectMode === 'webhook'
+                      ? 'Sends post JSON directly to your webhook endpoint.'
+                      : 'Uses your direct Bearer/Page token without OAuth redirects.'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={savingDirect === auth.platform}
+                    onClick={() => handleDirectConnect(auth, selectedDirectMode)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 transition-colors"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>
+                      {savingDirect === auth.platform
+                        ? 'Connecting...'
+                        : 'Connect Without OAuth'}
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -890,7 +1138,7 @@ export default function PlatformAuthPanel({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Authorized Handle
+                    Account Handle
                   </label>
                   <input
                     type="text"
@@ -987,7 +1235,9 @@ export default function PlatformAuthPanel({
                         : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {(auth.allowEngagementReplies ?? true) ? 'Allowed' : 'Blocked'}
+                    {(auth.allowEngagementReplies ?? true)
+                      ? 'Allowed'
+                      : 'Blocked'}
                   </button>
                 </div>
 
@@ -1020,7 +1270,10 @@ export default function PlatformAuthPanel({
                     value={auth.hourlyReplyCap ?? 25}
                     onChange={(e) =>
                       updateRecord(auth.platform, {
-                        hourlyReplyCap: Math.max(1, Number(e.target.value) || 1),
+                        hourlyReplyCap: Math.max(
+                          1,
+                          Number(e.target.value) || 1
+                        ),
                       })
                     }
                     className="w-full rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
@@ -1028,10 +1281,10 @@ export default function PlatformAuthPanel({
                 </div>
               </div>
 
-              {/* Interactive Scope Permissions */}
+              {/* Scope Permissions */}
               <div className="space-y-1.5">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Selected OAuth Scopes ({auth.scopes.length}/{availableScopes.length})
+                  Active Permissions ({auth.scopes.length}/{availableScopes.length})
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {availableScopes.map((scope) => {
@@ -1043,7 +1296,7 @@ export default function PlatformAuthPanel({
                         onClick={() => toggleScope(auth.platform, scope)}
                         className={`rounded-md border px-2 py-1 font-mono text-[11px] transition-colors ${
                           active
-                            ? 'border-indigo-300 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800'
+                            ? 'border-indigo-300 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-300'
                             : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/80'
                         }`}
                       >
@@ -1055,85 +1308,11 @@ export default function PlatformAuthPanel({
                 </div>
               </div>
 
-              {/* Server Environment Variable Readiness */}
-              {meta && (
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      Settings → Secrets Status
-                    </span>
-                    <span
-                      className={
-                        meta.oauthReady
-                          ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                          : 'text-amber-700 dark:text-amber-300 font-medium'
-                      }
-                    >
-                      {meta.oauthReady
-                        ? 'Ready for Live OAuth'
-                        : 'Enter variables in Settings → Secrets'}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300">
-                      <span
-                        className={
-                          meta.clientIdConfigured
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-amber-700 dark:text-amber-300'
-                        }
-                      >
-                        {meta.clientIdConfigured ? '●' : '○'}
-                      </span>
-                      <span>{meta.clientIdEnv}</span>
-                      <button
-                        type="button"
-                        onClick={() => copyText(meta.clientIdEnv, meta.clientIdEnv)}
-                        className="text-slate-400 hover:text-slate-700"
-                        title={`Copy ${meta.clientIdEnv}`}
-                      >
-                        {copiedKey === meta.clientIdEnv ? (
-                          <Check className="h-3 w-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300">
-                      <span
-                        className={
-                          meta.clientSecretConfigured
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-amber-700 dark:text-amber-300'
-                        }
-                      >
-                        {meta.clientSecretConfigured ? '●' : '○'}
-                      </span>
-                      <span>{meta.clientSecretEnv}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyText(meta.clientSecretEnv, meta.clientSecretEnv)
-                        }
-                        className="text-slate-400 hover:text-slate-700"
-                        title={`Copy ${meta.clientSecretEnv}`}
-                      >
-                        {copiedKey === meta.clientSecretEnv ? (
-                          <Check className="h-3 w-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Expandable Connect Instructions */}
+              {/* Optional OAuth Steps Drawer */}
               {meta && stepsOpen && (
                 <div className="rounded-lg border border-indigo-100 dark:border-indigo-500/25 bg-indigo-50/50 dark:bg-indigo-500/15 p-3 space-y-2 text-xs text-slate-700 dark:text-slate-300">
                   <p className="font-semibold text-slate-900 dark:text-slate-100">
-                    Connect Guide ({meta.portalLabel})
+                    Optional OAuth Guide ({meta.portalLabel})
                   </p>
                   <ol className="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed">
                     {meta.setupSteps.map((step, i) => (
@@ -1147,11 +1326,15 @@ export default function PlatformAuthPanel({
               {verificationMap[auth.platform] && (
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 p-3 space-y-1.5 text-[11px]">
                   <p className="font-semibold text-slate-800 dark:text-slate-200">
-                    Server Config Verification ({verificationMap[auth.platform]!.verifiedAt.slice(11, 19)})
+                    Connector Verification (
+                    {verificationMap[auth.platform]!.verifiedAt.slice(11, 19)})
                   </p>
                   <div className="space-y-1">
                     {verificationMap[auth.platform]!.checks.map((chk) => (
-                      <div key={chk.name} className="flex items-start justify-between gap-2">
+                      <div
+                        key={chk.name}
+                        className="flex items-start justify-between gap-2"
+                      >
                         <span className="font-medium text-slate-700 dark:text-slate-300">
                           {chk.name}
                         </span>
@@ -1175,16 +1358,6 @@ export default function PlatformAuthPanel({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={connectingPlatform === auth.platform}
-                    onClick={() => handleConnectOAuth(auth)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    <span>Connect OAuth</span>
-                  </button>
-
-                  <button
-                    type="button"
                     disabled={verifyingPlatform === auth.platform}
                     onClick={() => handleVerifyPlatformConfig(auth)}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-50"
@@ -1193,18 +1366,20 @@ export default function PlatformAuthPanel({
                     <span>
                       {verifyingPlatform === auth.platform
                         ? 'Verifying...'
-                        : 'Verify Config'}
+                        : 'Verify Connector'}
                     </span>
                   </button>
 
-                  {meta?.serverSession?.hasAccessToken && (
+                  {(meta?.serverSession?.hasAccessToken || serverDirect) && (
                     <button
                       type="button"
-                      onClick={() => handleDisconnectServerSession(auth.platform)}
+                      onClick={() =>
+                        handleDisconnectServerSession(auth.platform)
+                      }
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-red-600"
                     >
                       <Unplug className="h-3.5 w-3.5" />
-                      <span>Clear Session</span>
+                      <span>Disconnect</span>
                     </button>
                   )}
 
@@ -1213,14 +1388,15 @@ export default function PlatformAuthPanel({
                       type="button"
                       onClick={() =>
                         updateRecord(auth.platform, {
-                          status: 'Delegated Workspace',
+                          status: 'Connected (Local Bridge)',
+                          connectorMode: 'local_bridge',
                           lastVerifiedAt: new Date().toISOString().slice(0, 10),
                         })
                       }
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Restore Access</span>
+                      <span>Restore Direct</span>
                     </button>
                   ) : (
                     <button
@@ -1231,7 +1407,19 @@ export default function PlatformAuthPanel({
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-red-700 hover:bg-slate-50 dark:hover:bg-slate-800/80"
                     >
                       <Ban className="h-3.5 w-3.5" />
-                      <span>Revoke</span>
+                      <span>Disable</span>
+                    </button>
+                  )}
+
+                  {meta?.oauthReady && (
+                    <button
+                      type="button"
+                      disabled={connectingPlatform === auth.platform}
+                      onClick={() => handleConnectOAuth(auth)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/60 dark:bg-indigo-500/15 px-2.5 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 disabled:opacity-50 transition-colors"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      <span>OAuth (Optional)</span>
                     </button>
                   )}
 
@@ -1241,7 +1429,7 @@ export default function PlatformAuthPanel({
                       onClick={() => toggleSteps(auth.platform)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/80"
                     >
-                      <span>Setup Steps</span>
+                      <span>OAuth Info</span>
                       {stepsOpen ? (
                         <ChevronUp className="h-3.5 w-3.5" />
                       ) : (
@@ -1256,9 +1444,9 @@ export default function PlatformAuthPanel({
                     href={meta.devPortal}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline"
                   >
-                    <span>App Console</span>
+                    <span>Portal</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
