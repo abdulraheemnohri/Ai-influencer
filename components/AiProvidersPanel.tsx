@@ -180,9 +180,10 @@ export default function AiProvidersPanel({
     setTestError(null);
     setRunningTest(true);
     try {
+      if (!adminToken) throw new Error('Unlock the local workspace before testing AI providers.');
       const res = await fetch('/api/ai/providers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
         body: JSON.stringify({
           providerId: testProvider,
           modelId: testModel,
@@ -431,7 +432,7 @@ export default function AiProvidersPanel({
 
           <button
             type="submit"
-            disabled={runningTest || !testPrompt.trim()}
+            disabled={runningTest || !testPrompt.trim() || !adminToken}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
           >
             {runningTest ? (
