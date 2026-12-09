@@ -87,13 +87,13 @@ app.prepare().then(() => {
       process.env.PULSECRAFT_WS_ALLOW_NO_ORIGIN === 'true',
     );
     if (!allowed) {
-      socket.write('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
 
     if (wss.clients.size >= getLiveConnectionLimit()) {
-      socket.write('HTTP/1.1 503 Service Unavailable\\r\\nConnection: close\\r\\n\\r\\n');
+      socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
