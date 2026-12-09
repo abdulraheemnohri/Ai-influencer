@@ -2,6 +2,8 @@
 
 **Repository**: [github.com/abdulraheemnohri/Ai-influencer](https://github.com/abdulraheemnohri/Ai-influencer)
 
+**Current release target:** `0.2.0` (self-hosted application image).
+
 A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`server.ts`)** creator operations studio built for influencers and social teams across 10 platforms: **Instagram, TikTok, YouTube, X, LinkedIn, Facebook, Threads, Pinterest, Snapchat, and Reddit**.
 
 ---
