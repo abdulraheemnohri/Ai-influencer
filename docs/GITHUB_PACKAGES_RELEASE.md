@@ -1,67 +1,58 @@
-# GitHub Packages Release (GHCR)
+# GitHub Packages Release (npm)
 
-PulseCraft is distributed as a multi-architecture OCI container image through GitHub Packages / GitHub Container Registry (GHCR).
+PulseCraft is distributed as a **Node.js application package** through GitHub Packages' npm registry. Docker and OCI images are not built or published.
 
-**Image:** `ghcr.io/abdulraheemnohri/pulsecraft`
+**Package:** `@abdulraheemnohri/pulsecraft`  
+**Registry:** `https://npm.pkg.github.com`
 
-## Release process
+## Release workflow
 
-1. Merge a verified feature branch into `main` through the repository's normal review process. The main-branch push automatically publishes `latest` and a commit-SHA image after tests/build pass.
-2. Confirm the GHCR workflow completes successfully.
-3. For a named semantic release, create and push a version tag, for example:
+1. Merge the reviewed, CI-verified branch to `main`.
+2. Ensure `package.json` and `package-lock.json` contain the intended version.
+3. Create and push a matching version tag. The tag must match `package.json` version without the leading `v`:
 
    ```bash
    git checkout main
    git pull --ff-only
+   # Update package.json version and synchronize package-lock.json first.
    git tag -a v0.2.0 -m "PulseCraft v0.2.0"
    git push origin v0.2.0
    ```
 
-4. The `Publish PulseCraft to GitHub Container Registry` workflow runs tests, TypeScript, production build, and builds `linux/amd64` + `linux/arm64` images.
-5. Main pushes publish `latest` and a SHA tag; version tags publish the semantic version, `latest`, and a SHA tag. Manual workflow dispatches publish a SHA-tagged build. All images include provenance and SBOM attestations.
+4. GitHub Actions runs dependency installation, tests, TypeScript validation, and the production build.
+5. If all checks pass, it publishes the npm package to GitHub Packages and creates a GitHub Release containing a source archive and generated release notes.
 
-The workflow uses the repository-scoped `GITHUB_TOKEN` and `packages: write`; no personal access token is required for the release workflow. The first published package may default to private visibility. Review package visibility in GitHub Packages before sharing it publicly.
+The release workflow uses repository-scoped `GITHUB_TOKEN` with `packages: write`; no personal access token is required by CI. The package's visibility and access are managed from GitHub Packages settings. A package may initially be private.
 
-## Pull and run
+## Install from GitHub Packages
 
-For a public package:
+Configure npm to use GitHub's registry for the owner scope:
+
+```ini
+@abdulraheemnohri:registry=https://npm.pkg.github.com
+```
+
+Authenticate with a GitHub token that has package read access (classic PAT may require `read:packages`):
 
 ```bash
-docker pull ghcr.io/abdulraheemnohri/pulsecraft:latest
-docker compose -f docker-compose.ghcr.yml up -d
+npm login --scope=@abdulraheemnohri --registry=https://npm.pkg.github.com
+npm install @abdulraheemnohri/pulsecraft
 ```
 
-For a private package, first authenticate with an account that has package read access:
+This installs the published project source package. PulseCraft is a full self-hosted web application, not a small reusable library; install its package contents in a project workspace, install its dependencies, configure `.env.local` from `.env.example`, then run the documented Node.js build/start commands. The package is not a one-click hosted service and still requires a Node.js server.
 
-```bash
-docker login ghcr.io
-docker pull ghcr.io/abdulraheemnohri/pulsecraft:v0.2.0
-docker compose -f docker-compose.ghcr.yml up -d
-```
+## Download source release
 
-Set up `.env.local` from `.env.example` before starting Compose. For remote Server Control Center access, set `PULSECRAFT_ADMIN_TOKEN` to a unique high-entropy value (for example, generate one with `openssl rand -hex 32`) and enter it in the UI's access-token field. The token is required for both local and remote access, checked server-side with constant-time comparison, and the UI does not persist it. Keep all provider credentials in that local environment file or your deployment secret manager. Never add secrets to the image, Git history, release assets, or workflow logs.
+Each version also has a GitHub Release with a source archive. It can be downloaded from the repository's Releases page without using npm or Docker.
 
-## Persistent data
+## Security and configuration
 
-The supplied Compose file mounts the named volume `pulsecraft-data` at `/app/data` and sets:
+Keep provider credentials and `PULSECRAFT_ADMIN_TOKEN` in a local environment file or deployment secret manager. Never add secrets to the package, source archive, Git history, or workflow logs. Configure persistent data storage and backups on the host where the application runs.
 
-```env
-PULSECRAFT_DATA_FILE=/app/data/scheduler-state.json
-```
+## Package format
 
-Back up this volume before upgrades. OAuth tokens, webhook credentials, and browser session profiles are intentionally not included in the JSON settings backup; reconnect them after restore as needed.
-
-## Server Control Center access
-
-Set `PULSECRAFT_ADMIN_TOKEN` in `.env.local` before starting the container. Generate a unique token with `openssl rand -hex 32`. Enter that value in the Server Control Center UI; the browser keeps it in memory only. The API requires this token for both localhost and remote access, preventing spoofed `Host` headers from bypassing the access gate.
-
-## Registry notes
-
-- Registry: GitHub Container Registry (`ghcr.io`)
-- Package name: `pulsecraft`
-- Architectures: `linux/amd64`, `linux/arm64`
-- Version tags: `vX.Y.Z` and `latest`
-- Release trigger: pushed Git tag matching `v*`
-- Package access and visibility are controlled from the repository owner's GitHub Packages settings.
-
-This project is a self-hosted application image, not a reusable npm library. The Docker/OCI package is therefore the correct GitHub Packages format.
+- GitHub Packages type: npm
+- Package: `@abdulraheemnohri/pulsecraft`
+- Release tag: `vX.Y.Z`, matching `package.json`
+- Published output: npm package plus GitHub Release source archive
+- Container/OCI/Docker publishing: **disabled**
