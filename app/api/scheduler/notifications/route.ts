@@ -13,7 +13,8 @@ export async function POST(req: NextRequest) {
   }
   try {
     const config = getServerProjectConfig();
-    const now = Date.now();\n    const platformAuths = getServerPlatformAuths();
+    const now = Date.now();
+    const platformAuths = getServerPlatformAuths();
     const queue = getServerQueue();
     const dailyCounts = new Map<string, number>();
     for (const existing of queue) {
