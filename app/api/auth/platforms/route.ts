@@ -191,6 +191,7 @@ export async function GET(req: NextRequest) {
       tokenBoundary: 'Server-only session store (zero tokens exposed to browser)',
     },
     platforms,
+    platformAuths: getServerPlatformAuths(),
     aiProviderSecrets,
     apiEndpoints: BACKEND_API_CATALOG,
   });
