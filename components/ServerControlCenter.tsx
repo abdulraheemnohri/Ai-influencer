@@ -80,7 +80,11 @@ export default function ServerControlCenter({ adminToken, onAdminTokenChange }: 
     }
   }, [adminToken]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => { if (active) void load(); });
+    return () => { active = false; };
+  }, [load]);
 
   const dirty = useMemo(() => Boolean(snapshot && draft && JSON.stringify(snapshot.config) !== JSON.stringify(draft)), [snapshot, draft]);
 
