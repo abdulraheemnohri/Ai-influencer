@@ -82,7 +82,11 @@ export default function SchedulerPanel({
   onJumpToWorkspace,
   onJumpToAuth,
 }: SchedulerPanelProps) {
-  const adminAuthHeaders = useMemo<Record<string, string>>(() => adminToken ? { Authorization: `Bearer ${adminToken}` } : {}, [adminToken]);
+  const adminAuthHeaders = useMemo<Record<string, string>>(() => {
+    const headers: Record<string, string> = {};
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+    return headers;
+  }, [adminToken]);
   const [selectedPlatforms, setSelectedPlatforms] = useState<SocialPlatform[]>([
     'X',
     'Instagram',
