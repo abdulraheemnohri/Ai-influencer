@@ -5,9 +5,9 @@ import {
   getServerProjectConfig,
   getServerQueue,
   setServerQueue,
-} from '@/lib/server-store';
-import { scheduledInstant } from '@/lib/scheduler-time';
-import type { PublishLogEntry, ScheduledPost } from '@/lib/studio-types';
+} from './server-store';
+import { scheduledInstant } from './scheduler-time';
+import type { PublishLogEntry, ScheduledPost } from './studio-types';
 
 const INTERVAL_MS = 30_000;
 const workerGlobal = globalThis as typeof globalThis & {
