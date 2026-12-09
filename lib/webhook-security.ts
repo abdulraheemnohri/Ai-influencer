@@ -157,6 +157,10 @@ async function resolveWebhookTarget(rawUrl: string): Promise<ResolvedWebhookTarg
  * Redirects are never followed, preventing a public endpoint from redirecting
  * the server to an internal address after validation.
  */
+export async function validateWebhookUrl(rawUrl: string): Promise<URL> {
+  return (await resolveWebhookTarget(rawUrl)).url;
+}
+
 export async function postWebhookJson(
   rawUrl: string,
   payload: unknown,
@@ -165,6 +169,9 @@ export async function postWebhookJson(
 ): Promise<WebhookHttpResult> {
   const target = await resolveWebhookTarget(rawUrl);
   const serialized = JSON.stringify(payload);
+  if (typeof serialized !== 'string') {
+    throw new Error('Webhook payload must be JSON-serializable.');
+  }
   if (Buffer.byteLength(serialized, 'utf8') > 1024 * 1024) {
     throw new Error('Webhook request payload exceeds the 1 MiB safety limit.');
   }
@@ -194,7 +201,6 @@ export async function postWebhookJson(
       Host: target.url.host,
     },
     lookup: pinnedLookup,
-    ...(target.family === 4 || target.family === 6 ? {} : {}),
   };
 
   return await new Promise<WebhookHttpResult>((resolve, reject) => {
