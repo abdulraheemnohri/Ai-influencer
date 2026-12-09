@@ -20,7 +20,9 @@ async function dispatchLiveOAuthPost(
 ): Promise<{ ok: true; detail: string } | { ok: false; reason: string }> {
   const fullBody = `${post.content}${
     post.hashtags && post.hashtags.length > 0
-      ? `\n\n${post.hashtags.join(' ')}`
+      ? `
+
+${post.hashtags.join(' ')}`
       : ''
   }`;
 
@@ -159,7 +161,9 @@ export async function POST(req: NextRequest) {
     };
 
     const mode: 'live' | 'manual' = body.mode === 'manual' ? 'manual' : 'live';
-    // The browser may select an ID and mode, but cannot supply queue contents or policy.\n    const queue = getServerQueue();\n    const auths = getServerPlatformAuths();
+    // The browser may select an ID and mode, but cannot supply queue contents or policy.
+    const queue = getServerQueue();
+    const auths = getServerPlatformAuths();
 
     const targetPosts = body.postId
       ? queue.filter((p) => p.id === body.postId)
@@ -190,7 +194,11 @@ export async function POST(req: NextRequest) {
         continue;
       }
       const auth =
-        auths.find((a) => a.platform === post.platform);\n      if (!auth) {\n        logs.push({ id: `pub-${crypto.randomUUID().slice(0, 8)}`, postId: post.id, platform: post.platform, title: post.title, mode, outcome: 'Blocked', detail: 'No server-side platform policy is configured.', timestamp: nowIso });\n        continue;\n      }
+        auths.find((a) => a.platform === post.platform);
+      if (!auth) {
+        logs.push({ id: `pub-${crypto.randomUUID().slice(0, 8)}`, postId: post.id, platform: post.platform, title: post.title, mode, outcome: 'Blocked', detail: 'No server-side platform policy is configured.', timestamp: nowIso });
+        continue;
+      }
 
       const dayKey = `${post.platform}:${post.scheduledAt.slice(0, 10)}`;
       const currentDayCount = dailyCounts.get(dayKey) || 0;
@@ -228,7 +236,15 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      if (mode === 'manual' && post.status !== 'Ready') {\n        logs.push({ id: `pub-${crypto.randomUUID().slice(0, 8)}`, postId: post.id, platform: post.platform, title: post.title, mode, outcome: 'Held for Approval', detail: 'Manual publishing requires the post to be explicitly marked Ready.', timestamp: nowIso });\n        continue;\n      }\n\n      if (\n        auth.approvalMode === 'Require Approval' &&\n        post.status === 'Queued'\n      ) {
+      if (mode === 'manual' && post.status !== 'Ready') {
+        logs.push({ id: `pub-${crypto.randomUUID().slice(0, 8)}`, postId: post.id, platform: post.platform, title: post.title, mode, outcome: 'Held for Approval', detail: 'Manual publishing requires the post to be explicitly marked Ready.', timestamp: nowIso });
+        continue;
+      }
+
+      if (
+        auth.approvalMode === 'Require Approval' &&
+        post.status === 'Queued'
+      ) {
         logs.push({
           id: `pub-${crypto.randomUUID().slice(0, 8)}`,
           postId: post.id,
