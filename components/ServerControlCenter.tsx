@@ -73,7 +73,25 @@ export default function ServerControlCenter() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch('/api/server/control', { cache: 'no-store' });
+        const data = await response.json() as ServerSnapshot & { error?: string };
+        if (!response.ok) throw new Error(data.error || 'Unable to read server configuration.');
+        if (!cancelled) {
+          setSnapshot(data);
+          setDraft(data.config);
+        }
+      } catch (reason) {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : 'Server status unavailable.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const dirty = useMemo(() => Boolean(snapshot && draft && JSON.stringify(snapshot.config) !== JSON.stringify(draft)), [snapshot, draft]);
 
