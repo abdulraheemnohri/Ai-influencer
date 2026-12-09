@@ -52,6 +52,7 @@ jobs:
           lib/scheduler-time.ts
           lib/platform-policy.ts
           lib/platform-capabilities.ts
+          lib/linkedin-version.ts
           lib/admin-auth.ts
           lib/server-control.ts
           lib/scheduler-worker.ts
@@ -77,6 +78,7 @@ jobs:
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
           tests/platform-capabilities.test.ts
+          tests/linkedin-version.test.ts
           scripts/start.mjs
           scripts/smoke-server.mjs
       - name: Full repository lint (advisory)
