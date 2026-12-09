@@ -219,6 +219,24 @@ export function commitServerQueueAndLogs(
 }
 
 /**
+ * Apply only the requested post-state changes to the latest in-memory queue.
+ * This avoids writing an old queue snapshot after an async platform request
+ * has yielded to other requests that changed unrelated queue items.
+ */
+export function commitServerQueuePostPatchesAndLogs(
+  patches: Array<{ id: string; patch: Partial<ScheduledPost> }>,
+  entries: PublishLogEntry[],
+): { queue: ScheduledPost[]; logs: PublishLogEntry[] } {
+  const store = getStore();
+  const patchById = new Map(patches.map(({ id, patch }) => [id, patch]));
+  const nextQueue = store.queue.map((post) => {
+    const patch = patchById.get(post.id);
+    return patch ? { ...post, ...patch, id: post.id } : post;
+  });
+  return commitServerQueueAndLogs(nextQueue, entries);
+}
+
+/**
  * Atomically promote due posts and append their audit rows in the same
  * persistence write. Re-checks eligibility against the current server queue
  * so stale worker snapshots cannot duplicate a promotion.
