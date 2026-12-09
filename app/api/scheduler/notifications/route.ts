@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import { getServerControlConfig, getServerPlatformAuths, getServerProjectConfig, getServerQueue, updateServerQueuePost } from '@/lib/server-store';
 import { scheduledInstant } from '@/lib/scheduler-time';
 import type { ScheduledPost } from '@/lib/studio-types';
@@ -7,6 +8,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const origin = req.headers.get('origin');
   if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
