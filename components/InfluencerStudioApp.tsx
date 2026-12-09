@@ -1145,7 +1145,9 @@ export default function InfluencerStudioApp() {
                 />
               )}
 
-              {activeTab === 'litert' && <LiteRtPanel />}\n\n              {activeTab === 'server' && <ServerControlCenter />}
+              {activeTab === 'litert' && <LiteRtPanel />}
+
+              {activeTab === 'server' && <ServerControlCenter />}
 
               {activeTab === 'settings' && (
                 <SettingsPanel
