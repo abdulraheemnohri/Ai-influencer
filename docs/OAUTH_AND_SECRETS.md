@@ -59,3 +59,8 @@ Google Workspace actions (Calendar, Gmail, Sheets, Tasks, Keep, Forms) obtain sh
 1. OAuth flows generate cryptographically random `state` and PKCE `code_verifier` tokens bound on the server.
 2. Live readiness checks (`/api/auth/platforms`, `/api/ai/providers`, `/api/health`) return boolean configuration flags only—never secret strings—and trigger missing Client ID / Secret warning badges in the `ConfigurationDock` and `Settings` view.
 3. Live OAuth dispatch (`/api/scheduler/publish`, `mode: 'live'`) requires a verified server OAuth token and enforces `PlatformAuthRecord` policy (`allowWorkflowPublish`, `approvalMode`, and `dailyPostCap`); posts published directly in native apps can be recorded via `mode: 'manual'`.
+
+
+## LinkedIn API version
+
+The LinkedIn text publishing adapter uses the versioned `/rest/posts` endpoint rather than the legacy UGC Posts API. `LINKEDIN_API_VERSION` controls its `Linkedin-Version` request header (default `202611`). When upgrading this value, verify the version is active in LinkedIn's API migration schedule and run the LinkedIn publishing contract tests.
