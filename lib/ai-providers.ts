@@ -1,6 +1,7 @@
 import { ThinkingLevel } from '@google/genai';
 import { ai } from '@/lib/gemini';
 import type { AiProviderId, AiProviderInfo } from '@/lib/studio-types';
+import { OLLAMA_LOCAL_BASE_URL, validateLocalModelName } from '@/lib/local-ai';
 
 interface ProviderSpec extends Omit<AiProviderInfo, 'configured'> {
   endpoint?: string;
@@ -171,8 +172,8 @@ const PROVIDER_SPECS: ProviderSpec[] = [
   },
 ];
 
-export function getAiProvidersCatalog(): AiProviderInfo[] {
-  return PROVIDER_SPECS.map((spec) => ({
+export async function getAiProvidersCatalog(): Promise<AiProviderInfo[]> {
+  const cloudProviders = PROVIDER_SPECS.map((spec) => ({
     id: spec.id,
     name: spec.name,
     tier: spec.tier,
@@ -182,6 +183,29 @@ export function getAiProvidersCatalog(): AiProviderInfo[] {
     models: spec.models,
     description: spec.description,
   }));
+  let localModels: Array<{ name: string }> = [];
+  let localReady = false;
+  try {
+    const response = await fetch(\`${'${OLLAMA_LOCAL_BASE_URL}'}/api/tags\`, { signal: AbortSignal.timeout(1500), cache: 'no-store' });
+    if (response.ok) {
+      const payload = await response.json() as { models?: Array<{ name?: string }> };
+      localModels = (payload.models || []).filter((model): model is { name: string } => typeof model.name === 'string');
+      localReady = true;
+    }
+  } catch { /* local runtime is optional */ }
+  const fallbackModel = 'qwen2.5:0.5b';
+  return [...cloudProviders, {
+    id: 'ollama-local',
+    name: 'Ollama Local Runtime',
+    tier: 'Local Runtime',
+    envVar: '127.0.0.1:11434',
+    configured: localReady && localModels.length > 0,
+    defaultModel: localModels[0]?.name || fallbackModel,
+    models: localModels.length > 0
+      ? localModels.map((model) => ({ id: model.name, label: model.name, note: 'Installed on this computer · local inference' }))
+      : [{ id: fallbackModel, label: 'Install a local model', note: 'Download a model in the Local AI manager first' }],
+    description: 'Local Ollama inference. Prompts are sent only to 127.0.0.1:11434; no cloud fallback is performed.',
+  }];
 }
 
 export class ProviderConfigError extends Error {
@@ -198,6 +222,33 @@ export async function runWithAiProvider(params: {
   systemInstruction: string;
   prompt: string;
 }): Promise<{ text: string; providerId: AiProviderId; modelId: string }> {
+  if (params.providerId === 'ollama-local') {
+    const modelId = validateLocalModelName(params.modelId) || '';
+    if (!modelId) throw new ProviderConfigError('Select a valid installed Ollama model.', 400);
+    let response: Response;
+    try {
+      response = await fetch(\`${'${OLLAMA_LOCAL_BASE_URL}'}/api/chat\`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelId,
+          stream: false,
+          messages: [
+            { role: 'system', content: params.systemInstruction },
+            { role: 'user', content: params.prompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(10 * 60 * 1000),
+        cache: 'no-store',
+      });
+    } catch {
+      throw new ProviderConfigError('Ollama is not reachable at 127.0.0.1:11434. Start Ollama and install the selected model.', 503);
+    }
+    const payload = await response.json().catch(() => ({})) as { message?: { content?: string }; error?: string };
+    if (!response.ok) throw new ProviderConfigError(payload.error || `Ollama returned HTTP ${response.status}`, response.status);
+    return { text: payload.message?.content?.trim() || '', providerId: 'ollama-local', modelId };
+  }
+
   const spec = PROVIDER_SPECS.find((p) => p.id === params.providerId);
   if (!spec) {
     throw new ProviderConfigError(`Unsupported AI provider: ${params.providerId}`, 400);
