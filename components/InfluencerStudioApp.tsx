@@ -449,7 +449,7 @@ export default function InfluencerStudioApp() {
     setPlatformAuths(next);
     void fetch('/api/auth/platforms', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(typeof window !== 'undefined' && window.sessionStorage.getItem('pulsecraft-admin-token') ? { Authorization: `Bearer ${window.sessionStorage.getItem('pulsecraft-admin-token')}` } : {}) },
       body: JSON.stringify({ platformAuths: next }),
     }).then(async (response) => {
       if (!response.ok) throw new Error('Unable to persist platform policy settings.');
