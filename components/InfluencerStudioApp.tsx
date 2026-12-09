@@ -243,7 +243,9 @@ export default function InfluencerStudioApp() {
             clientSecretConfigured?: boolean;
           }>;
           aiProviderSecrets?: Array<{ envVar: string; configured?: boolean }>;
+          platformAuths?: PlatformAuthRecord[];
         };
+        if (active && Array.isArray(data.platformAuths)) setPlatformAuths(data.platformAuths);
         const oauthTotal = (data.platforms?.length || 0) * 2;
         const oauthReady =
           data.platforms?.reduce(
@@ -346,17 +348,6 @@ export default function InfluencerStudioApp() {
             setScheduledPosts(parsed);
           }
         }
-        const savedAuths = localStorage.getItem(AUTH_STORAGE_KEY);
-        if (savedAuths) {
-          const parsed = JSON.parse(savedAuths) as PlatformAuthRecord[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const mergedAuths = DEFAULT_PLATFORM_AUTHS.map((def) => {
-              const existing = parsed.find((p) => p.platform === def.platform);
-              return existing ? { ...def, ...existing } : def;
-            });
-            setPlatformAuths(mergedAuths);
-          }
-        }
         const savedWorkflows = localStorage.getItem(WORKFLOWS_STORAGE_KEY);
         if (savedWorkflows) {
           const parsed = JSON.parse(savedWorkflows) as WorkflowDefinition[];
@@ -448,11 +439,17 @@ export default function InfluencerStudioApp() {
 
   const persistPlatformAuths = (next: PlatformAuthRecord[]) => {
     setPlatformAuths(next);
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
+    void fetch('/api/auth/platforms', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platformAuths: next }),
+    }).then(async (response) => {
+      if (!response.ok) throw new Error('Unable to persist platform policy settings.');
+      const data = await response.json() as { platformAuths?: PlatformAuthRecord[] };
+      if (Array.isArray(data.platformAuths)) setPlatformAuths(data.platformAuths);
+    }).catch((error: unknown) => {
+      console.error('[PulseCraft] Platform policy save failed:', error);
+    });
   };
 
   const persistWorkflows = (next: WorkflowDefinition[]) => {
