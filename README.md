@@ -8,7 +8,7 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 
 ## Distribution & Container Releases
 
-Versioned self-hosted container images are published to GitHub Packages (GHCR): `ghcr.io/abdulraheemnohri/pulsecraft`. Tag a verified commit with `vX.Y.Z` to run the release workflow. See [GHCR release and installation](./docs/GITHUB_PACKAGES_RELEASE.md).
+Versioned self-hosted container images are configured for publishing to GitHub Packages (GHCR): `ghcr.io/abdulraheemnohri/pulsecraft`. Tag a verified commit with `vX.Y.Z` to run the release workflow. See [GHCR release and installation](./docs/GITHUB_PACKAGES_RELEASE.md).
 
 ## Documentation Index
 
