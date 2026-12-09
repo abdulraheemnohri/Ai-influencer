@@ -24,6 +24,7 @@ export type StudioTab =
   | 'auth'
   | 'providers'
   | 'workspace'
+  | 'litert'
   | 'settings';
 
 export interface PlatformSpec {
@@ -217,6 +218,8 @@ export interface SocialComment {
   analysisSummary?: string;
   suggestedReply: string;
   status: 'Pending' | 'Approved' | 'Replied' | 'Archived';
+  followerTier?: 'VIP / Verified' | 'Super Fan' | 'Brand Partner' | 'General Follower';
+  matchedRule?: string;
 }
 
 export interface AdaptedPostVariant {
@@ -443,6 +446,27 @@ export type WorkflowAction =
   | 'Draft Reply in Engagement Inbox'
   | 'Generate Brand Pitch Brief';
 
+export type WorkflowStepType = 'trigger' | 'gate' | 'ai' | 'action';
+
+export interface WorkflowPipelineStep {
+  id: string;
+  type: WorkflowStepType;
+  title: string;
+  subtitle: string;
+  iconKey: string;
+  enabled: boolean;
+  config: {
+    triggerType?: WorkflowTrigger;
+    gateType?: 'decision-1' | 'platform-auth' | 'brand-safety';
+    providerId?: AiProviderId;
+    modelId?: string;
+    targetPlatforms?: SocialPlatform[];
+    actionType?: WorkflowAction;
+    thresholdScore?: number;
+    customInstruction?: string;
+  };
+}
+
 export interface WorkflowDefinition {
   id: string;
   name: string;
@@ -456,6 +480,7 @@ export interface WorkflowDefinition {
   action: WorkflowAction;
   sampleInput: string;
   lastRunAt?: string;
+  pipelineSteps?: WorkflowPipelineStep[];
 }
 
 export interface WorkflowRunStep {

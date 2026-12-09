@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   ChevronDown,
+  Terminal,
   Settings,
   SlidersHorizontal,
   Sun,
@@ -28,6 +29,7 @@ import {
   Tablet,
   AlertTriangle,
 } from 'lucide-react';
+import LiteRtPanel from '@/components/LiteRtPanel';
 import DashboardPanel from '@/components/DashboardPanel';
 import StrategyCopilotPanel from '@/components/StrategyCopilotPanel';
 import EngagementPanel from '@/components/EngagementPanel';
@@ -148,6 +150,12 @@ const NAV_ITEMS: Array<{
     label: 'Workspace Ops',
     shortLabel: 'Workspace',
     icon: <FolderKanban className="h-4 w-4" />,
+  },
+  {
+    id: 'litert',
+    label: 'LiteRT-LM CLI',
+    shortLabel: 'LiteRT',
+    icon: <Terminal className="h-4 w-4" />,
   },
   {
     id: 'settings',
@@ -1132,6 +1140,8 @@ export default function InfluencerStudioApp() {
                   }
                 />
               )}
+
+              {activeTab === 'litert' && <LiteRtPanel />}
 
               {activeTab === 'settings' && (
                 <SettingsPanel

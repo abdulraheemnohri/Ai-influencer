@@ -16,6 +16,14 @@ import {
   Search,
   MessageCircle,
   Mail,
+  Bot,
+  SlidersHorizontal,
+  CheckSquare,
+  Square,
+  Layers,
+  Zap,
+  Trash2,
+  X,
 } from 'lucide-react';
 import {
   PLATFORMS,
@@ -47,6 +55,46 @@ type InboxFilter =
   | 'Approved'
   | 'Replied';
 
+interface EngagementRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  sentimentTrigger: CommentSentiment | 'All';
+  tierTrigger: SocialComment['followerTier'] | 'All';
+  actionPrefix: string;
+  autoApprove: boolean;
+}
+
+const DEFAULT_ENGAGEMENT_RULES: EngagementRule[] = [
+  {
+    id: 'rule-1',
+    name: 'VIP & Verified Positive Boost',
+    enabled: true,
+    sentimentTrigger: 'Positive',
+    tierTrigger: 'VIP / Verified',
+    actionPrefix: 'Hey [Handle]! Absolute legend. Let us take this to DMs to collaborate further.',
+    autoApprove: true,
+  },
+  {
+    id: 'rule-2',
+    name: 'Super Fan Warm Engagement',
+    enabled: true,
+    sentimentTrigger: 'Positive',
+    tierTrigger: 'Super Fan',
+    actionPrefix: 'Thanks for the constant support [Handle]! Means the world.',
+    autoApprove: true,
+  },
+  {
+    id: 'rule-3',
+    name: 'Constructive Feedback Escalation',
+    enabled: true,
+    sentimentTrigger: 'Constructive',
+    tierTrigger: 'All',
+    actionPrefix: 'Really appreciate the honest breakdown [Handle], taking note for the next iteration.',
+    autoApprove: false,
+  },
+];
+
 const INBOX_FILTERS: InboxFilter[] = [
   'All',
   'Pending',
@@ -56,6 +104,36 @@ const INBOX_FILTERS: InboxFilter[] = [
   'Negative',
   'Approved',
   'Replied',
+];
+
+const PRESET_INCOMING_MESSAGES = [
+  {
+    messageType: 'Direct Message' as MessageChannelType,
+    platform: 'Instagram' as SocialPlatform,
+    authorHandle: '@nexustech_official',
+    postTitle: 'Partnership Inquiry / Q1 Gear Campaign',
+    commentText:
+      'Hey! Love your studio desk breakdown video. We are launching a wireless audio transmitter next month and would love to discuss a dedicated review sponsorship. What is the best email for your management team?',
+    followerTier: 'VIP / Verified' as const,
+  },
+  {
+    messageType: 'Comment' as MessageChannelType,
+    platform: 'YouTube' as SocialPlatform,
+    authorHandle: '@audiophile_dan',
+    postTitle: 'Zero-Cost Studio Lighting Guide',
+    commentText:
+      'That window key light setup is genius. Which exact linen diffuser brand are you using on the frame to soften the shadows so cleanly?',
+    followerTier: 'Super Fan' as const,
+  },
+  {
+    messageType: 'Direct Message' as MessageChannelType,
+    platform: 'X' as SocialPlatform,
+    authorHandle: '@maya_designs',
+    postTitle: 'Creator Gear Advice',
+    commentText:
+      'Hi! Quick question about your audio chain: do you run the mic directly into the camera preamp or through an external USB audio interface?',
+    followerTier: 'General Follower' as const,
+  },
 ];
 
 export default function EngagementPanel({
@@ -79,6 +157,15 @@ export default function EngagementPanel({
   const [singleLoadingId, setSingleLoadingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [autoPilot, setAutoPilot] = useState<boolean>(true);
+
+  // Engagement Rule Engine state
+  const [rules, setRules] = useState<EngagementRule[]>(DEFAULT_ENGAGEMENT_RULES);
+  const [showRuleEngine, setShowRuleEngine] = useState(false);
+
+  // Batch Approval Modal state
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showBatchModal, setShowBatchModal] = useState(false);
 
   // Add incoming comment or direct message form
   const [showAddForm, setShowAddForm] = useState(false);
@@ -88,6 +175,7 @@ export default function EngagementPanel({
   const [newAuthor, setNewAuthor] = useState('');
   const [newPostTitle, setNewPostTitle] = useState('');
   const [newCommentText, setNewCommentText] = useState('');
+  const [newFollowerTier, setNewFollowerTier] = useState<SocialComment['followerTier']>('Super Fan');
 
   const filteredComments = comments.filter((c) => {
     const type: MessageChannelType = c.messageType || 'Comment';
@@ -170,6 +258,37 @@ export default function EngagementPanel({
       comments.map((c) => {
         const match = resultMap.get(c.id);
         if (!match) return c;
+
+        // Apply Rule Engine
+        let finalReply = match.suggestedReply;
+        let matchedRuleName: string | undefined;
+
+        for (const rule of rules) {
+          if (!rule.enabled) continue;
+          const matchesSentiment =
+            rule.sentimentTrigger === 'All' || rule.sentimentTrigger === match.sentiment;
+          const matchesTier =
+            rule.tierTrigger === 'All' || rule.tierTrigger === (c.followerTier || 'General Follower');
+
+          if (matchesSentiment && matchesTier) {
+            matchedRuleName = rule.name;
+            if (rule.actionPrefix) {
+              const personalizedPrefix = rule.actionPrefix.replace(
+                /\[Handle\]/g,
+                c.authorHandle
+              );
+              finalReply = `${personalizedPrefix} ${finalReply}`.trim();
+            }
+            break;
+          }
+        }
+
+        const autoApprove =
+          autoPilot &&
+          match.brandSafety === 'Safe' &&
+          match.urgency !== 'High' &&
+          Boolean(finalReply.trim());
+
         return {
           ...c,
           detectedTone: match.detectedTone,
@@ -179,61 +298,39 @@ export default function EngagementPanel({
           urgency: match.urgency,
           brandSafety: match.brandSafety,
           analysisSummary: match.analysisSummary,
-          suggestedReply: match.suggestedReply,
+          suggestedReply: finalReply,
+          matchedRule: matchedRuleName,
+          status: autoApprove ? 'Approved' : c.status,
         };
       })
     );
   };
 
   const handleBatchAnalyze = async () => {
-    if (pendingTargets.length === 0 || batchLoading) return;
     setBatchLoading(true);
     try {
       await runEngagementAnalysis(pendingTargets);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Batch analysis failed.');
+      setError(
+        err instanceof Error ? err.message : 'Batch analysis failed.'
+      );
     } finally {
       setBatchLoading(false);
     }
   };
 
   const handleSingleAnalyze = async (comment: SocialComment) => {
-    if (singleLoadingId) return;
     setSingleLoadingId(comment.id);
+    setError(null);
     try {
       await runEngagementAnalysis([comment]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reply drafting failed.');
+      setError(
+        err instanceof Error ? err.message : 'Analysis failed for item.'
+      );
     } finally {
       setSingleLoadingId(null);
     }
-  };
-
-  const handleAddComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newAuthor.trim() || !newCommentText.trim()) return;
-    const item: SocialComment = {
-      id: `${newMessageType === 'Direct Message' ? 'dm' : 'cmt'}-${crypto
-        .randomUUID()
-        .slice(0, 8)}`,
-      platform: newPlatform,
-      messageType: newMessageType,
-      authorHandle: newAuthor.trim(),
-      postTitle:
-        newPostTitle.trim() ||
-        (newMessageType === 'Direct Message'
-          ? `DM Thread · ${newPlatform} Inbox`
-          : `${newPlatform} Recent Post`),
-      commentText: newCommentText.trim(),
-      receivedAt: 'Just now',
-      suggestedReply: '',
-      status: 'Pending',
-    };
-    onUpdateComments([item, ...comments]);
-    setNewAuthor('');
-    setNewPostTitle('');
-    setNewCommentText('');
-    setShowAddForm(false);
   };
 
   const handleCopyAndApprove = async (comment: SocialComment) => {
@@ -241,15 +338,60 @@ export default function EngagementPanel({
     try {
       await navigator.clipboard.writeText(comment.suggestedReply);
       setCopiedId(comment.id);
-      setTimeout(() => setCopiedId((prev) => (prev === comment.id ? null : prev)), 1800);
+      onUpdateComments(
+        comments.map((c) =>
+          c.id === comment.id ? { ...c, status: 'Approved' } : c
+        )
+      );
+      setTimeout(() => setCopiedId(null), 2200);
     } catch {
-      // Clipboard fallback ignored cleanly
+      setError('Failed to copy to clipboard.');
     }
-    onUpdateComments(
-      comments.map((c) =>
-        c.id === comment.id ? { ...c, status: 'Approved' } : c
-      )
-    );
+  };
+
+  const handleAddCustomMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAuthor.trim() || !newCommentText.trim()) return;
+    const newMsg: SocialComment = {
+      id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+      platform: newPlatform,
+      messageType: newMessageType,
+      authorHandle: newAuthor.trim(),
+      postTitle: newPostTitle.trim() || 'Direct Inbox Message',
+      commentText: newCommentText.trim(),
+      receivedAt: 'Just now',
+      status: 'Pending',
+      suggestedReply: '',
+      followerTier: newFollowerTier,
+    };
+    const nextList = [newMsg, ...comments];
+    onUpdateComments(nextList);
+    setNewAuthor('');
+    setNewPostTitle('');
+    setNewCommentText('');
+    setShowAddForm(false);
+
+    if (autoPilot) {
+      runEngagementAnalysis([newMsg]).catch(() => {});
+    }
+  };
+
+  const handleInjectPreset = (preset: typeof PRESET_INCOMING_MESSAGES[0]) => {
+    const newMsg: SocialComment = {
+      id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+      platform: preset.platform,
+      messageType: preset.messageType,
+      authorHandle: preset.authorHandle,
+      postTitle: preset.postTitle,
+      commentText: preset.commentText,
+      receivedAt: 'Just now',
+      status: 'Pending',
+      suggestedReply: '',
+      followerTier: preset.followerTier,
+    };
+    const nextList = [newMsg, ...comments];
+    onUpdateComments(nextList);
+    runEngagementAnalysis([newMsg]).catch(() => {});
   };
 
   const updateField = (id: string, patch: Partial<SocialComment>) => {
@@ -258,158 +400,248 @@ export default function EngagementPanel({
     );
   };
 
-  const renderSafetyLabel = (safety?: SocialComment['brandSafety']) => {
-    if (safety === 'Escalate') {
-      return (
-        <span className="inline-flex items-center gap-1 font-medium text-red-700 dark:text-red-400">
-          <ShieldAlert className="h-3.5 w-3.5" />
-          <span>Escalate</span>
-        </span>
-      );
-    }
-    if (safety === 'Caution') {
-      return (
-        <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
-          <AlertTriangle className="h-3.5 w-3.5" />
-          <span>Caution</span>
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-        <ShieldCheck className="h-3.5 w-3.5" />
-        <span>Safe</span>
-      </span>
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
 
+  const handleSelectAllFiltered = () => {
+    if (selectedIds.length === filteredComments.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredComments.map((c) => c.id));
+    }
+  };
+
+  const executeBatchApproval = () => {
+    if (selectedIds.length === 0) return;
+    onUpdateComments(
+      comments.map((c) =>
+        selectedIds.includes(c.id) && c.suggestedReply.trim()
+          ? { ...c, status: 'Replied' }
+          : c
+      )
+    );
+    setSelectedIds([]);
+    setShowBatchModal(false);
+  };
+
   return (
-    <div className="space-y-5 sm:space-y-6">
-      {/* Header & Voice Policy Config */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-6 space-y-4 sm:space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-          <div className="space-y-1 max-w-2xl">
-            <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
-              Comments &amp; Direct Messages AI Monitor
-            </h1>
-            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Monitor incoming public comments and private DMs across all 10 platforms, detect user tone and intent, and draft helpful, brand-aligned responses.
+    <div className="space-y-6">
+      {/* Top Banner & Controls */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center justify-center h-8 w-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                <MessageCircle className="h-4 w-4" />
+              </span>
+              <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+                Incoming Comments &amp; Direct Messages Monitor
+              </h1>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              AI agent monitors social feedback, detects sentiment &amp; follower tier, triggers automated engagement rules, and executes batch approvals.
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
-            <select
-              aria-label="Select engagement AI model"
-              value={model}
-              onChange={(e) =>
-                setModel(
-                  e.target.value as 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite'
-                )
-              }
-              className="min-h-[44px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowRuleEngine((v) => !v)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors"
             >
-              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Free Tier)</option>
-              <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite (Free Tier)</option>
-            </select>
+              <Zap className="h-3.5 w-3.5" />
+              <span>Engagement Rules ({rules.filter((r) => r.enabled).length})</span>
+            </button>
 
-            <div className="grid grid-cols-2 sm:flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setAutoPilot((v) => !v)}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                autoPilot
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <Bot className="h-4 w-4 text-emerald-500" />
+              <span>AI Auto-Pilot: {autoPilot ? 'Active' : 'Manual'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBatchAnalyze}
+              disabled={batchLoading || pendingTargets.length === 0}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors shadow-xs"
+            >
+              {batchLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Analyzing {pendingTargets.length} Items...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" />
+                  <span>Batch Process Pending ({pendingTargets.length})</span>
+                </>
+              )}
+            </button>
+
+            {selectedIds.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowAddForm((v) => !v)}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors whitespace-nowrap shrink-0"
+                onClick={() => setShowBatchModal(true)}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 transition-colors shadow-xs"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Log Input</span>
+                <Layers className="h-4 w-4" />
+                <span>Batch Approve ({selectedIds.length})</span>
               </button>
+            )}
 
+            <button
+              type="button"
+              onClick={() => setShowAddForm((v) => !v)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Simulate Message</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Engagement Rule Engine Drawer */}
+        {showRuleEngine && (
+          <div className="rounded-xl border border-indigo-200 dark:border-indigo-500/40 bg-slate-50 dark:bg-slate-900/90 p-4 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Zap className="h-4 w-4 text-indigo-500" />
+                <h3 className="font-bold text-slate-900 dark:text-slate-100">
+                  Automated Engagement Rule Engine (Follower Tier &amp; Sentiment)
+                </h3>
+              </div>
               <button
                 type="button"
-                disabled={batchLoading || pendingTargets.length === 0}
-                onClick={handleBatchAnalyze}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                onClick={() => setShowRuleEngine(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
               >
-                {batchLoading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {batchLoading
-                    ? 'Analyzing...'
-                    : `Analyze (${pendingTargets.length})`}
-                </span>
+                <X className="h-4 w-4" />
               </button>
             </div>
+
+            <div className="space-y-2.5">
+              {rules.map((rule, idx) => (
+                <div
+                  key={rule.id}
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={rule.enabled}
+                        onChange={(e) => {
+                          const copy = [...rules];
+                          copy[idx].enabled = e.target.checked;
+                          setRules(copy);
+                        }}
+                        className="h-4 w-4 accent-indigo-600 rounded"
+                      />
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        {rule.name}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300">
+                        Tier: {rule.tierTrigger}
+                      </span>
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                        Sentiment: {rule.sentimentTrigger}
+                      </span>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={rule.actionPrefix}
+                    onChange={(e) => {
+                      const copy = [...rules];
+                      copy[idx].actionPrefix = e.target.value;
+                      setRules(copy);
+                    }}
+                    placeholder="Custom auto-reply prefix (use [Handle] for author)..."
+                    className="w-full rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200"
+                  />
+                </div>
+              ))}
+            </div>
           </div>
+        )}
+
+        {/* Quick Simulator Preset Injectors */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-slate-600 dark:text-slate-400">
+              Quick Test Injectors:
+            </span>
+            {PRESET_INCOMING_MESSAGES.map((preset, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => handleInjectPreset(preset)}
+                className="min-h-[30px] inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:border-indigo-400 transition-colors"
+              >
+                <span>{preset.messageType === 'Direct Message' ? 'DM:' : 'Comment:'}</span>
+                <span className="truncate max-w-[140px]">{preset.authorHandle}</span>
+              </button>
+            ))}
+          </div>
+
+          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+            {commentCount} comments · {dmCount} DMs
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-3 border-t border-slate-100 dark:border-slate-800/70">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="engagement-voice"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-            >
-              Brand Voice Profile
-            </label>
-            <input
-              id="engagement-voice"
-              type="text"
-              value={brandVoice}
-              onChange={(e) => onChangeBrandVoice(e.target.value)}
-              className="w-full min-h-[42px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="engagement-policy"
-              className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-            >
-              Comment &amp; DM Response Guidelines
-            </label>
-            <input
-              id="engagement-policy"
-              type="text"
-              value={replyPolicy}
-              onChange={(e) => setReplyPolicy(e.target.value)}
-              className="w-full min-h-[42px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
-            />
-          </div>
-        </div>
-
+        {/* Add Custom Message Modal / Form */}
         {showAddForm && (
           <form
-            onSubmit={handleAddComment}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 p-4 space-y-3"
+            onSubmit={handleAddCustomMessage}
+            className="rounded-xl border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50/50 dark:bg-indigo-950/20 p-4 space-y-3.5 text-xs"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                Log Incoming Message for Tone &amp; Intent Analysis
-              </span>
-              <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/80 dark:bg-slate-900/90">
-                {(['Comment', 'Direct Message'] as const).map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setNewMessageType(type)}
-                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                      newMessageType === type
-                        ? 'bg-white dark:bg-[#0D1424] text-slate-900 dark:text-slate-100 shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {type}
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-indigo-900 dark:text-indigo-200">
+                Simulate Incoming Comment or Direct Message
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 text-sm font-bold"
+              >
+                ✕
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <select
-                aria-label="Message platform"
+                aria-label="Channel Type"
+                value={newMessageType}
+                onChange={(e) =>
+                  setNewMessageType(e.target.value as MessageChannelType)
+                }
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
+              >
+                <option value="Direct Message">Direct Message (DM)</option>
+                <option value="Comment">Public Comment</option>
+              </select>
+
+              <select
+                aria-label="Platform"
                 value={newPlatform}
-                onChange={(e) => setNewPlatform(e.target.value as SocialPlatform)}
-                className="min-h-[42px] sm:min-h-0 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
+                onChange={(e) =>
+                  setNewPlatform(e.target.value as SocialPlatform)
+                }
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
               >
                 {PLATFORMS.map((p) => (
                   <option key={p} value={p}>
@@ -417,243 +649,258 @@ export default function EngagementPanel({
                   </option>
                 ))}
               </select>
+
+              <select
+                aria-label="Follower Tier"
+                value={newFollowerTier}
+                onChange={(e) =>
+                  setNewFollowerTier(e.target.value as SocialComment['followerTier'])
+                }
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
+              >
+                <option value="VIP / Verified">VIP / Verified Creator</option>
+                <option value="Super Fan">Super Fan (Tier 1)</option>
+                <option value="Brand Partner">Brand Partner</option>
+                <option value="General Follower">General Follower</option>
+              </select>
+
               <input
                 type="text"
                 value={newAuthor}
                 onChange={(e) => setNewAuthor(e.target.value)}
-                placeholder="Sender handle (e.g. @jordan.studio)"
-                className="min-h-[42px] sm:min-h-0 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                placeholder="Author Handle (e.g., @creator_fan)"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                 required
-              />
-              <input
-                type="text"
-                value={newPostTitle}
-                onChange={(e) => setNewPostTitle(e.target.value)}
-                placeholder={
-                  newMessageType === 'Direct Message'
-                    ? 'DM subject or story trigger'
-                    : 'Post title or reel topic'
-                }
-                className="min-h-[42px] sm:min-h-0 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
               />
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
-              <input
-                type="text"
-                value={newCommentText}
-                onChange={(e) => setNewCommentText(e.target.value)}
-                placeholder={
-                  newMessageType === 'Direct Message'
-                    ? 'Paste incoming direct message text...'
-                    : 'Paste incoming audience or brand comment...'
-                }
-                className="flex-1 min-h-[42px] sm:min-h-0 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
-                required
-              />
+            <input
+              type="text"
+              value={newPostTitle}
+              onChange={(e) => setNewPostTitle(e.target.value)}
+              placeholder="Post / Subject Title (e.g., Studio Setup & Lighting Breakdown)"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+            />
+
+            <textarea
+              rows={2}
+              value={newCommentText}
+              onChange={(e) => setNewCommentText(e.target.value)}
+              placeholder="Incoming message body..."
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 text-xs text-slate-900 dark:text-slate-100"
+              required
+            />
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                Cancel
+              </button>
               <button
                 type="submit"
-                className="min-h-[44px] sm:min-h-0 rounded-lg bg-slate-900 dark:bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 whitespace-nowrap shrink-0"
+                className="min-h-[34px] px-4 py-1.5 rounded-lg bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-500 shadow-xs"
               >
-                Add to Inbox
+                Inject &amp; Analyze
               </button>
             </div>
           </form>
         )}
 
         {error && (
-          <div className="rounded-lg border border-red-200 dark:border-red-500/35 bg-red-50 dark:bg-red-500/15 px-3 py-2 text-xs text-red-700 dark:text-red-400">
-            {error}
+          <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <p className="leading-relaxed">{error}</p>
           </div>
         )}
-      </section>
 
-      {/* Channel, Platform, Intent & Search Filters */}
-      <div className="space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-900/90 overflow-x-auto">
-            {(
-              [
-                { id: 'All', label: `All Channels (${commentCount + dmCount})` },
-                { id: 'Comment', label: `Comments (${commentCount})` },
-                { id: 'Direct Message', label: `Direct Messages (${dmCount})` },
-              ] as Array<{ id: ChannelFilter; label: string }>
-            ).map((ch) => (
+        {/* Filters & Search Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['All', 'Comment', 'Direct Message'] as ChannelFilter[]).map((ch) => (
               <button
-                key={ch.id}
+                key={ch}
                 type="button"
-                onClick={() => setChannelFilter(ch.id)}
-                className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  channelFilter === ch.id
-                    ? 'bg-white dark:bg-[#0D1424] text-slate-900 dark:text-slate-100 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                onClick={() => setChannelFilter(ch)}
+                className={`min-h-[32px] rounded-lg px-3 py-1 text-xs font-medium transition-colors ${
+                  channelFilter === ch
+                    ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                {ch.label}
+                {ch === 'All' ? 'All Channels' : ch === 'Comment' ? 'Comments' : 'Direct Messages'}
               </button>
             ))}
+
+            <select
+              aria-label="Platform filter"
+              value={platformFilter}
+              onChange={(e) => setPlatformFilter(e.target.value as 'All' | SocialPlatform)}
+              className="min-h-[32px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300"
+            >
+              <option value="All">All Platforms (10)</option>
+              {PLATFORMS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleSelectAllFiltered}
+              className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              {selectedIds.length === filteredComments.length ? (
+                <CheckSquare className="h-3.5 w-3.5 text-indigo-600" />
+              ) : (
+                <Square className="h-3.5 w-3.5 text-slate-400" />
+              )}
+              <span>Select All ({filteredComments.length})</span>
+            </button>
           </div>
 
-          <div className="relative w-full md:w-72">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
-              type="search"
+              type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search handle, tone, or message..."
-              className="w-full min-h-[40px] sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] pl-8 pr-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
+              placeholder="Search comments or handles..."
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
             />
           </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-900/90 overflow-x-auto">
-          {(['All', ...PLATFORMS] as const).map((p) => (
+        {/* Inbox Status Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {INBOX_FILTERS.map((f) => (
             <button
-              key={p}
+              key={f}
               type="button"
-              onClick={() => setPlatformFilter(p)}
-              className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                platformFilter === p
-                  ? 'bg-white dark:bg-[#0D1424] text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              onClick={() => setInboxFilter(f)}
+              className={`min-h-[30px] rounded-lg px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                inboxFilter === f
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              {p}
+              {f}
             </button>
           ))}
         </div>
+      </section>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 overflow-x-auto">
-            {INBOX_FILTERS.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setInboxFilter(f)}
-                className={`min-h-[36px] sm:min-h-0 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  inboxFilter === f
-                    ? 'bg-white dark:bg-[#0D1424] text-slate-900 dark:text-slate-100 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {f === 'BrandCollab'
-                  ? 'Brand Collabs'
-                  : f === 'SupportRequest'
-                  ? 'Support'
-                  : f}
-              </button>
-            ))}
-          </div>
-
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-            Showing {filteredComments.length} of {comments.length} items
-          </p>
-        </div>
-      </div>
-
-      {/* Unified Comments & Direct Messages Queue */}
+      {/* Messages Feed */}
       <div className="space-y-4">
         {filteredComments.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-8 text-center text-xs text-slate-500 dark:text-slate-400">
-            No comments or direct messages match this filter. Adjust filters or log a new incoming message above.
+          <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-12 text-center space-y-3">
+            <div className="mx-auto inline-flex items-center justify-center h-10 w-10 rounded-full bg-indigo-500/10 text-indigo-500">
+              <MessageCircle className="h-5 w-5" />
+            </div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              No messages match this filter
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+              Simulate an incoming comment or direct message above, or run batch analysis on pending items.
+            </p>
           </div>
         ) : (
           filteredComments.map((comment) => {
+            const channelType = comment.messageType || 'Comment';
             const spec = PLATFORM_SPECS[comment.platform];
             const isLoadingThis = singleLoadingId === comment.id;
             const replyLength = comment.suggestedReply.length;
-            const channelType: MessageChannelType =
-              comment.messageType || 'Comment';
+            const isSelected = selectedIds.includes(comment.id);
 
             return (
               <article
                 key={comment.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-5 space-y-4"
+                className={`rounded-xl border transition-all p-5 space-y-4 shadow-xs ${
+                  isSelected
+                    ? 'border-indigo-500 bg-indigo-50/30 dark:bg-indigo-950/20 ring-1 ring-indigo-500/30'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424]'
+                }`}
               >
-                {/* Metadata Header (Zero-Pill Rule) */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-100">
-                      {channelType === 'Direct Message' ? (
-                        <Mail className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                {/* Header Meta */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectId(comment.id)}
+                      className="text-slate-400 hover:text-indigo-600 transition-colors shrink-0"
+                    >
+                      {isSelected ? (
+                        <CheckSquare className="h-4 w-4 text-indigo-600" />
                       ) : (
-                        <MessageCircle className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                        <Square className="h-4 w-4" />
                       )}
-                      <span>{comment.platform}</span>
+                    </button>
+
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
+                      {channelType === 'Direct Message' ? (
+                        <Mail className="h-3 w-3" />
+                      ) : (
+                        <MessageCircle className="h-3 w-3" />
+                      )}
+                      <span>{comment.platform} {channelType}</span>
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      {channelType}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-medium text-slate-800 dark:text-slate-200">
+
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                       {comment.authorHandle}
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate max-w-[240px] sm:max-w-none">
-                      {comment.postTitle}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">{comment.receivedAt}</span>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs tabular-nums">
-                    {comment.detectedTone && (
-                      <span className="text-slate-700 dark:text-slate-300 font-medium">
-                        Tone: {comment.detectedTone}
+                    {comment.followerTier && (
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold border border-amber-500/20">
+                        {comment.followerTier}
                       </span>
                     )}
-                    {comment.sentiment && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-300">
-                          ·
-                        </span>
-                        <span className="text-slate-600 dark:text-slate-400">
-                          {comment.sentiment}
-                          {typeof comment.sentimentScore === 'number'
-                            ? ` (${comment.sentimentScore > 0 ? `+${comment.sentimentScore}` : comment.sentimentScore})`
-                            : ''}
-                        </span>
-                      </>
-                    )}
-                    {comment.intent && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-300">
-                          ·
-                        </span>
-                        <span className="text-slate-700 dark:text-slate-300 font-medium">
-                          {comment.intent}
-                        </span>
-                      </>
-                    )}
-                    {comment.urgency === 'High' && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-300">
-                          ·
-                        </span>
-                        <span className="font-semibold text-amber-700 dark:text-amber-300">
-                          High Priority
-                        </span>
-                      </>
-                    )}
-                    {comment.brandSafety && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-300">
-                          ·
-                        </span>
-                        {renderSafetyLabel(comment.brandSafety)}
-                      </>
-                    )}
-                    <span aria-hidden="true" className="text-slate-300">
-                      ·
+
+                    <span className="text-xs text-slate-400">·</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-xs">
+                      {comment.postTitle}
                     </span>
-                    <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-400 tabular-nums">
+                      {comment.receivedAt}
+                    </span>
+
+                    {comment.matchedRule && (
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-purple-500/10 text-purple-700 dark:text-purple-300 font-semibold border border-purple-500/20">
+                        Rule: {comment.matchedRule}
+                      </span>
+                    )}
+
+                    {comment.brandSafety && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border ${
+                          comment.brandSafety === 'Safe'
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
+                            : comment.brandSafety === 'Caution'
+                            ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20'
+                            : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20'
+                        }`}
+                      >
+                        {comment.brandSafety === 'Safe' ? (
+                          <ShieldCheck className="h-3 w-3" />
+                        ) : (
+                          <ShieldAlert className="h-3 w-3" />
+                        )}
+                        <span>{comment.brandSafety}</span>
+                      </span>
+                    )}
+
+                    <span className="font-semibold text-xs text-indigo-600 dark:text-indigo-400">
                       {comment.status}
                     </span>
                   </div>
                 </div>
 
-                {/* Original Comment / DM Body */}
+                {/* Original Message Body */}
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/75 px-3.5 py-3 text-sm leading-relaxed text-slate-900 dark:text-slate-100">
                   {comment.commentText}
                 </div>
@@ -758,6 +1005,86 @@ export default function EngagementPanel({
           })
         )}
       </div>
+
+      {/* Batch Approval Modal */}
+      {showBatchModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+        >
+          <div className="max-w-2xl w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-6 space-y-5 shadow-2xl max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div className="space-y-0.5">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-indigo-600" />
+                  <span>Batch Review &amp; Execute AI Replies ({selectedIds.length} items)</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Review generated responses before simultaneous multi-channel execution.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowBatchModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 overflow-y-auto flex-1 pr-1">
+              {selectedIds.map((id) => {
+                const item = comments.find((c) => c.id === id);
+                if (!item) return null;
+                return (
+                  <div
+                    key={id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3.5 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                        {item.platform} {item.messageType || 'Comment'} · {item.authorHandle}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {item.followerTier || 'General'}
+                      </span>
+                    </div>
+
+                    <p className="text-slate-700 dark:text-slate-300 italic">
+                      &ldquo;{item.commentText}&rdquo;
+                    </p>
+
+                    <div className="rounded-lg border border-indigo-200 dark:border-indigo-500/30 bg-white dark:bg-[#070B14] p-2.5 text-slate-900 dark:text-slate-100 font-medium">
+                      {item.suggestedReply || 'No reply generated yet.'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowBatchModal(false)}
+                className="min-h-[38px] px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={executeBatchApproval}
+                className="min-h-[38px] px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shadow-xs flex items-center gap-1.5"
+              >
+                <Check className="h-4 w-4" />
+                <span>Execute Batch Approval ({selectedIds.length})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
