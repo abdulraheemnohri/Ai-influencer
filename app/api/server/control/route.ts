@@ -1,16 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { basename } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
+import { existsSync, accessSync, constants } from 'node:fs';
 import { getPublishLogs, getServerControlConfig, getServerQueue, setServerControlConfig } from '@/lib/server-store';
 import { sanitizeServerControlConfig } from '@/lib/server-control';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function isLocalSameOrigin(req: NextRequest) {
+  const host = req.nextUrl.hostname.toLowerCase();
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  const origin = req.headers.get('origin');
+  return isLocal && !!origin && new URL(origin).origin === req.nextUrl.origin;
+}
+
 function snapshot() {
   const queue = getServerQueue();
   const config = getServerControlConfig();
+  const memory = process.memoryUsage();
+  const dataPath = resolve(process.env.PULSECRAFT_DATA_FILE || 'data/scheduler-state.json');
+  let writable: boolean | null = null;
+  try {
+    accessSync(existsSync(dataPath) ? dataPath : dirname(dataPath), constants.W_OK);
+    writable = true;
+  } catch { writable = false; }
   const envEnabled = process.env.PULSECRAFT_BROWSER_AUTOMATION_ENABLED === 'true';
-  const dataPath = process.env.PULSECRAFT_DATA_FILE || 'data/scheduler-state.json';
+
   return {
     ok: true,
     runtime: 'nodejs',
@@ -18,11 +33,11 @@ function snapshot() {
     platform: process.platform,
     serverTime: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime()),
-    memory: process.memoryUsage(),
+    memory: { rss: memory.rss, heapUsed: memory.heapUsed, heapTotal: memory.heapTotal },
     storage: {
-      configured: true,
+      configured: Boolean(process.env.PULSECRAFT_DATA_FILE),
       pathLabel: process.env.PULSECRAFT_DATA_FILE ? `Custom file: ${basename(dataPath)}` : 'Default local state file',
-      writable: null,
+      writable,
     },
     browser: {
       envEnabled,
@@ -38,29 +53,32 @@ function snapshot() {
     },
     logs: getPublishLogs().length,
     config,
+    environment: {
+      nodeEnv: process.env.NODE_ENV || 'development',
+      port: process.env.PORT || '3000',
+      customDataFile: Boolean(process.env.PULSECRAFT_DATA_FILE),
+      browserFlag: envEnabled,
+    },
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!isLocalSameOrigin(req)) {
+    return NextResponse.json({ error: 'Server Control Center is available only from same-origin localhost.' }, { status: 403 });
+  }
   return NextResponse.json(snapshot(), { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function PUT(req: NextRequest) {
-  const origin = req.headers.get('origin');
-  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
-    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  if (!isLocalSameOrigin(req)) {
+    return NextResponse.json({ error: 'Server settings can only be changed from same-origin localhost.' }, { status: 403 });
   }
-
   try {
     const current = getServerControlConfig();
-    const raw = await req.json();
-    const safe = sanitizeServerControlConfig(raw, current);
-    const config = setServerControlConfig(safe);
-    return NextResponse.json({ ...snapshot(), config });
+    const safe = sanitizeServerControlConfig(await req.json(), current);
+    setServerControlConfig(safe);
+    return NextResponse.json(snapshot(), { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Unable to save server settings.' },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Unable to save server settings.' }, { status: 400 });
   }
 }
