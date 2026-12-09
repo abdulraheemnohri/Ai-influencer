@@ -22,6 +22,7 @@ PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulrahee
 | **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
 | **[OAuth 2.0 & Secrets Guide](./docs/OAUTH_AND_SECRETS.md)** | Complete checklist of all 27 server environment variables, Callback URIs, PKCE flow, Google Workspace client OAuth, and `Settings -> Secrets` setup |
 | **[Manual Publish & Browser Assistance](./docs/MANUAL_PUBLISH_AND_BROWSER_AUTOMATION.md)** | Creator-confirmed publishing, due reminders, local persistence, optional Playwright-assisted browser, and security boundaries |
+| **[Platform Publishing Capabilities](./docs/PLATFORM_CAPABILITIES.md)** | Exact automated adapter coverage versus creator-assisted/media-upload platforms |
 
 ---
 
