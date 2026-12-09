@@ -85,3 +85,14 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 | `/api/workspace/tasks` | `POST` | Creates creator production tasks in Google Tasks |
 | `/api/workspace/keep` | `POST` | Syncs creator notes with Google Keep |
 | `/api/workspace/forms` | `POST` | Manages brand intake Forms |
+
+
+### `GET /api/scheduler/notifications`
+Checks scheduled posts against the configured workspace timezone, moves due drafts to `awaiting_creator`, and returns the updated queue. Client polling runs while the Scheduler screen is open.
+
+### `POST /api/scheduler/manual`
+- **Body**: `{ postId: string, action: 'opened' | 'confirm' | 'skip' }`
+- **Behavior**: records creator activity; only `confirm` changes the post status to `Published`.
+
+### `GET | POST /api/scheduler/browser`
+Returns the local browser feature status or opens a platform page in the persistent Playwright profile. Requires `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`. It does not fill or submit posts; creator action remains required.
