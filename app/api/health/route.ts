@@ -52,6 +52,24 @@ export const BACKEND_API_CATALOG = [
     description: 'Executes live OAuth dispatch or manual publish confirmation with policy & rate-cap gates',
   },
   {
+    method: 'POST',
+    path: '/api/scheduler/notifications',
+    category: 'Creator Publishing',
+    description: 'Promotes due Ready posts using the shared workspace-timezone and daily-cap policy',
+  },
+  {
+    method: 'GET',
+    path: '/api/scheduler/manual-drafts',
+    category: 'Creator Publishing',
+    description: 'Lists drafts awaiting creator action, plus confirmed and skipped history',
+  },
+  {
+    method: 'POST',
+    path: '/api/scheduler/manual-drafts/:id/:action',
+    category: 'Creator Publishing',
+    description: 'Records opened, creator-confirmed Published, or Skipped with per-post lock and atomic audit',
+  },
+  {
     method: 'GET/PUT/DELETE',
     path: '/api/settings',
     category: 'Project Control',
