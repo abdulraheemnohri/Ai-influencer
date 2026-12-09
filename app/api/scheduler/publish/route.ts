@@ -4,12 +4,12 @@ import {
   getDirectConnectorSession,
   getPublishLogs,
   getServerOAuthSession,
+  getServerPlatformAuths,
   getServerProjectConfig,
   getServerQueue,
   setServerQueue,
 } from '@/lib/server-store';
 import {
-  DEFAULT_PLATFORM_AUTHS,
   type PlatformAuthRecord,
   type PublishLogEntry,
   type ScheduledPost,
@@ -153,19 +153,10 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       mode?: 'live' | 'manual';
       postId?: string;
-      posts?: ScheduledPost[];
-      platformAuths?: PlatformAuthRecord[];
     };
 
     const mode: 'live' | 'manual' = body.mode === 'manual' ? 'manual' : 'live';
-    const queue =
-      Array.isArray(body.posts) && body.posts.length > 0
-        ? [...body.posts]
-        : getServerQueue();
-    const auths =
-      Array.isArray(body.platformAuths) && body.platformAuths.length > 0
-        ? body.platformAuths
-        : DEFAULT_PLATFORM_AUTHS;
+    // The browser may select an ID and mode, but cannot supply queue contents or policy.\n    const queue = getServerQueue();\n    const auths = getServerPlatformAuths();
 
     const targetPosts = body.postId
       ? queue.filter((p) => p.id === body.postId)
@@ -180,7 +171,7 @@ export async function POST(req: NextRequest) {
 
     const dailyCounts = new Map<string, number>();
     for (const existing of queue) {
-      if (existing.status === 'Published') {
+      if (existing.status === 'Published' || existing.manualPublishState === 'awaiting_creator' || existing.manualPublishState === 'opened') {
         const key = `${existing.platform}:${existing.scheduledAt.slice(0, 10)}`;
         dailyCounts.set(key, (dailyCounts.get(key) || 0) + 1);
       }
@@ -196,8 +187,7 @@ export async function POST(req: NextRequest) {
         continue;
       }
       const auth =
-        auths.find((a) => a.platform === post.platform) ||
-        DEFAULT_PLATFORM_AUTHS.find((a) => a.platform === post.platform)!;
+        auths.find((a) => a.platform === post.platform);\n      if (!auth) {\n        logs.push({ id: `pub-${crypto.randomUUID().slice(0, 8)}`, postId: post.id, platform: post.platform, title: post.title, mode, outcome: 'Blocked', detail: 'No server-side platform policy is configured.', timestamp: nowIso });\n        continue;\n      }
 
       const dayKey = `${post.platform}:${post.scheduledAt.slice(0, 10)}`;
       const currentDayCount = dailyCounts.get(dayKey) || 0;
@@ -235,11 +225,7 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      if (
-        auth.approvalMode === 'Require Approval' &&
-        post.status === 'Queued' &&
-        !body.postId
-      ) {
+      if (mode === 'manual' && post.status !== 'Ready') {\n        logs.push({ id: `pub-${crypto.randomUUID().slice(0, 8)}`, postId: post.id, platform: post.platform, title: post.title, mode, outcome: 'Held for Approval', detail: 'Manual publishing requires the post to be explicitly marked Ready.', timestamp: nowIso });\n        continue;\n      }\n\n      if (\n        auth.approvalMode === 'Require Approval' &&\n        post.status === 'Queued'\n      ) {
         logs.push({
           id: `pub-${crypto.randomUUID().slice(0, 8)}`,
           postId: post.id,
@@ -258,12 +244,7 @@ export async function POST(req: NextRequest) {
         const oauthSession = getServerOAuthSession(post.platform);
 
         // 1. OAuth-Free Webhook Bridge (n8n / Make / Zapier / Custom Endpoint)
-        const targetWebhookUrl =
-          directConnector?.mode === 'webhook'
-            ? directConnector.webhookUrl
-            : auth.connectorMode === 'webhook'
-            ? auth.webhookUrl
-            : undefined;
+        const targetWebhookUrl = directConnector?.mode === 'webhook' ? directConnector.webhookUrl : undefined;
 
         if (targetWebhookUrl) {
           try {
@@ -333,27 +314,6 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // 2. OAuth-Free Local Bridge (Direct Self-Hosted Execution)
-        if (
-          directConnector?.mode === 'local_bridge' ||
-          auth.status === 'Connected (Local Bridge)' ||
-          auth.connectorMode === 'local_bridge'
-        ) {
-          publishedIds.add(post.id);
-          dailyCounts.set(dayKey, currentDayCount + 1);
-          logs.push({
-            id: `pub-${crypto.randomUUID().slice(0, 8)}`,
-            postId: post.id,
-            platform: post.platform,
-            title: post.title,
-            mode,
-            outcome: 'Published',
-            detail: `Published OAuth-free via Self-Hosted Local Bridge (${auth.accountHandle} · slot ${post.scheduledAt.replace('T', ' ')}).`,
-            timestamp: nowIso,
-          });
-          continue;
-        }
-
         // 3. OAuth-Free Direct API Token OR OAuth 2.0 Token
         const activeToken =
           (directConnector?.mode === 'direct_token'
@@ -368,7 +328,7 @@ export async function POST(req: NextRequest) {
             title: post.title,
             mode,
             outcome: 'Failed',
-            detail: `No active connector on server for ${post.platform}. Activate a 1-click Local Bridge, Webhook, or Direct Token in Platform Connectors (no OAuth needed).`,
+            detail: `No verified server-side publisher is connected for ${post.platform}. Connect an approved OAuth, direct-token, or webhook adapter. Local Bridge status alone is not proof of publication.`,
             timestamp: nowIso,
           });
           continue;
