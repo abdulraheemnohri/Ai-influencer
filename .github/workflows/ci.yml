@@ -54,6 +54,7 @@ jobs:
           lib/scheduler-worker-policy.ts
           lib/ws-security.ts
           lib/webhook-security.ts
+          lib/publish-lock.ts
           server.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
@@ -63,6 +64,7 @@ jobs:
           tests/scheduler-worker.test.ts
           tests/ws-security.test.ts
           tests/webhook-security.test.ts
+          tests/publish-lock.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
           scripts/start.mjs
