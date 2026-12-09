@@ -9,7 +9,7 @@ PulseCraft is a full-stack **Next.js 15 App Router** application fronted by a cu
 ```text
 Browser / Android Chrome / Tablet / Desktop (1440px+)
    ├── HTTP/HTTPS ──▶ server.ts (Port 3000) ──▶ Next.js 15 App Router
-   │                      ├── /api/ai/*          (Gemini + Multi-Provider Router + Decisions API)
+   │                      ├── /api/ai/*          (Gemini + Cloud Providers + Local Ollama Router + Decisions API)\n   │                      ├── /api/local-ai      (Loopback-only Ollama model manager)
    │                      ├── /api/scheduler/*   (Server Queue Store, Peak Optimizer, Live/Manual Publish Engine)
    │                      ├── /api/settings      (Persistent Workspace Config & Guardrails)
    │                      ├── /api/auth/*        (OAuth 2.0 + PKCE + Secret Status Inspector)
@@ -79,3 +79,8 @@ The `/ws/live` endpoint validates the request Origin against the configured `APP
 ### Live voice authentication boundary
 
 The browser cannot set custom WebSocket Authorization headers, so it obtains a random 256-bit single-use ticket from `POST /api/live/ticket`. That REST endpoint requires the server admin bearer token and a same-origin request (or an explicitly enabled no-Origin native client). Tickets expire after 60 seconds, are held in process memory, and are synchronously consumed exactly once during `/ws/live` upgrade. An Origin allowlist by itself is not treated as authentication. On client disconnect while Gemini is still connecting, the upstream session is closed after establishment to avoid orphaned billable sessions.
+
+
+## Local AI and Hybrid Provider Routing
+
+The provider router supports optional Ollama inference at the fixed loopback endpoint `http://127.0.0.1:11434`. The Local AI panel lists installed models, starts explicit pulls, deletes selected models, and tests local inference. Workflow definitions may select `ollama-local` as their provider when the runtime and a model are available. Local requests are sent only to the local Ollama service; there is no silent cloud fallback. Online providers remain Bring-Your-Own-Key integrations. This is provider selection, not yet a task-policy engine that automatically chooses a model based on privacy, cost, or device capability.
