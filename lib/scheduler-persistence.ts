@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { PlatformAuthRecord, ProjectControlConfig, PublishLogEntry, ScheduledPost } from '@/lib/studio-types';
-import type { ServerControlConfig } from '@/lib/server-control';
+import type { PlatformAuthRecord, ProjectControlConfig, PublishLogEntry, ScheduledPost } from './studio-types';
+import type { ServerControlConfig } from './server-control';
 
 export interface PersistedSchedulerState {
   queue?: ScheduledPost[];
