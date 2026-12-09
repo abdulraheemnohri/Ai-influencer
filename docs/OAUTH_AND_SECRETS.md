@@ -13,7 +13,7 @@ PulseCraft follows a strict server-side secret boundary: **API keys and OAuth cl
 
 ## 2. Core & External AI Variables
 
-| `PULSECRAFT_ADMIN_TOKEN` | Optional | Protects remote Server Control Center access. Generate a high-entropy value with `openssl rand -hex 32`; never commit the value. Localhost control works without this token. |
+| `PULSECRAFT_ADMIN_TOKEN` | Optional | Protects remote Server Control Center access. Generate a high-entropy value with `openssl rand -hex 32`; never commit the value. This token is required for both localhost and remote Server Control Center access. |
 
 | Variable | Required? | Purpose |
 | :--- | :--- | :--- |
