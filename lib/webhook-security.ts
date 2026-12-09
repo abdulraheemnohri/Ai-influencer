@@ -51,7 +51,15 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 export interface WebhookHttpResult {
   status: number;
   body: string;
+  contentType: string;
   ok: boolean;
+}
+
+export class WebhookValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WebhookValidationError';
+  }
 }
 
 function normalizeHostname(url: URL): string {
@@ -77,29 +85,29 @@ export function parseWebhookUrl(
   allowPrivateNetwork = process.env.PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK === 'true',
 ): URL {
   if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 2048) {
-    throw new Error('Webhook URL must be a non-empty URL up to 2048 characters.');
+    throw new WebhookValidationError('Webhook URL must be a non-empty URL up to 2048 characters.');
   }
 
   let url: URL;
   try {
     url = new URL(raw.trim());
   } catch {
-    throw new Error('Webhook URL is not a valid absolute URL.');
+    throw new WebhookValidationError('Webhook URL is not a valid absolute URL.');
   }
 
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new Error('Webhook URL must use HTTPS.');
+    throw new WebhookValidationError('Webhook URL must use HTTPS or explicitly enabled private HTTP.');
   }
   if (url.username || url.password || url.hash) {
-    throw new Error('Webhook URLs must not contain credentials or fragments.');
+    throw new WebhookValidationError('Webhook URLs must not contain credentials or fragments.');
   }
 
   if (!allowPrivateNetwork) {
     if (url.protocol !== 'https:') {
-      throw new Error('Public webhook endpoints must use HTTPS. Private HTTP targets require PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true.');
+      throw new WebhookValidationError('Public webhook endpoints must use HTTPS. Private HTTP targets require PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true.');
     }
     if (url.port && url.port !== '443') {
-      throw new Error('Public webhook endpoints must use HTTPS port 443. Custom ports require the private-network opt-in.');
+      throw new WebhookValidationError('Public webhook endpoints must use HTTPS port 443. Custom ports require the private-network opt-in.');
     }
   }
 
@@ -109,12 +117,12 @@ export function parseWebhookUrl(
       host.endsWith('.lan') || host.endsWith('.test') ||
       host.endsWith('.invalid') || host.endsWith('.example')) {
     if (!allowPrivateNetwork) {
-      throw new Error('Local and reserved hostnames are blocked for webhooks by default.');
+      throw new WebhookValidationError('Local and reserved hostnames are blocked for webhooks by default.');
     }
   }
 
   if (isIP(host) && !isAllowedWebhookAddress(host, allowPrivateNetwork)) {
-    throw new Error('Private, loopback, link-local, or reserved IP addresses are blocked for webhooks.');
+    throw new WebhookValidationError('Private, loopback, link-local, or reserved IP addresses are blocked for webhooks.');
   }
 
   return url;
@@ -137,10 +145,10 @@ async function resolveWebhookTarget(rawUrl: string): Promise<ResolvedWebhookTarg
     : await dnsLookup(hostname, { all: true, verbatim: true });
 
   if (!records.length) {
-    throw new Error('Webhook hostname did not resolve to an IP address.');
+    throw new WebhookValidationError('Webhook hostname did not resolve to an IP address.');
   }
   if (records.some((record) => !isAllowedWebhookAddress(record.address, allowPrivateNetwork))) {
-    throw new Error('Webhook hostname resolves to a private, loopback, link-local, or reserved address and was blocked.');
+    throw new WebhookValidationError('Webhook hostname resolves to a private, loopback, link-local, or reserved address and was blocked.');
   }
 
   const selected = records[0];
@@ -218,7 +226,12 @@ export async function postWebhookJson(
       response.on('end', () => {
         const body = Buffer.concat(chunks).toString('utf8');
         const status = response.statusCode || 0;
-        resolve({ status, body, ok: status >= 200 && status < 300 });
+        resolve({
+          status,
+          body,
+          contentType: String(response.headers['content-type'] || ''),
+          ok: status >= 200 && status < 300,
+        });
       });
       response.on('error', reject);
     };
@@ -236,4 +249,29 @@ export async function postWebhookJson(
     req.on('error', reject);
     req.end(serialized);
   });
+}
+
+
+/**
+ * A generic 2xx means the webhook accepted the request, not that the social
+ * post is live. Only an explicit JSON publication receipt may mark it Published.
+ */
+export function hasVerifiedWebhookPublication(
+  response: WebhookHttpResult,
+): boolean {
+  if (!response.ok || !response.contentType.toLowerCase().includes('application/json')) {
+    return false;
+  }
+  try {
+    const receipt = JSON.parse(response.body) as {
+      published?: unknown;
+      platformPostId?: unknown;
+    };
+    return receipt.published === true &&
+      typeof receipt.platformPostId === 'string' &&
+      receipt.platformPostId.trim().length > 0 &&
+      receipt.platformPostId.trim().length <= 256;
+  } catch {
+    return false;
+  }
 }
