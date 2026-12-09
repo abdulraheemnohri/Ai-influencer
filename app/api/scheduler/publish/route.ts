@@ -147,6 +147,10 @@ async function dispatchLiveOAuthPost(
 }
 
 export async function POST(req: NextRequest) {
+  const origin = req.headers.get('origin');
+  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
   try {
     const projectConfig = getServerProjectConfig();
     const body = (await req.json()) as {
