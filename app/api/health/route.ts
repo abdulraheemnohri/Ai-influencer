@@ -7,7 +7,7 @@ export const BACKEND_API_CATALOG = [
     method: 'GET/PUT',
     path: '/api/server/control',
     category: 'Server Control',
-    description: 'Localhost or token-authorized runtime diagnostics and persisted scheduler/browser policy settings',
+    description: 'Token-authorized runtime diagnostics and persisted scheduler/browser policy settings',
   },
   {
     method: 'GET',
