@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_PLATFORM_AUTHS } from '../lib/studio-types';
 import type { PlatformAuthRecord, ScheduledPost } from '../lib/studio-types';
 import { selectDuePostIds, workspaceDayKey } from '../lib/scheduler-worker-policy';
+import { getSchedulerWorkerStatus, startSchedulerWorker, stopSchedulerWorker } from '../lib/scheduler-worker';
 
 function post(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
   return {
@@ -131,4 +132,21 @@ test('invalid timezone or malformed schedule fails closed', () => {
     ),
     [],
   );
+});
+
+
+test('background worker remains disabled unless the single-instance opt-in is set', () => {
+  const previous = process.env.PULSECRAFT_SCHEDULER_WORKER_ENABLED;
+  delete process.env.PULSECRAFT_SCHEDULER_WORKER_ENABLED;
+  stopSchedulerWorker();
+  try {
+    startSchedulerWorker();
+    const status = getSchedulerWorkerStatus();
+    assert.equal(status.enabled, false);
+    assert.equal(status.running, false);
+  } finally {
+    stopSchedulerWorker();
+    if (previous === undefined) delete process.env.PULSECRAFT_SCHEDULER_WORKER_ENABLED;
+    else process.env.PULSECRAFT_SCHEDULER_WORKER_ENABLED = previous;
+  }
 });
