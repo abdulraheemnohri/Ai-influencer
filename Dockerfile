@@ -1,5 +1,7 @@
 FROM node:24.12-alpine
 
+RUN apk add --no-cache libc6-compat
+
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
