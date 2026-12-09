@@ -20,7 +20,7 @@ interface ServerSnapshot {
   queue: { total: number; ready: number; queued: number; published: number };
   logs: number;
   recentLogs?: Array<{ id: string; platform: string; title: string; outcome: string; detail: string; timestamp: string }>;
-  environment?: { nodeEnv: string; port: string; customDataFile: boolean; browserFlag: boolean };
+  environment?: { nodeEnv: string; port: string; customDataFile: boolean; browserFlag: boolean; adminTokenConfigured: boolean };
   config: ServerControlConfig;
 }
 
@@ -166,6 +166,17 @@ export default function ServerControlCenter() {
           const Icon = item.icon;
           return <div key={item.label} className={panel}><Icon className="h-4 w-4 text-indigo-500" /><p className="mt-3 text-xl font-bold tabular-nums text-slate-900 dark:text-white">{item.value}</p><p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{item.label}</p></div>;
         })}
+      </section>
+
+      <section className={panel}>
+        <div className="mb-4 flex items-center gap-2"><Server className="h-4 w-4 text-indigo-500" /><div><h4 className="text-sm font-bold text-slate-900 dark:text-white">Environment configuration</h4><p className="text-xs text-slate-500 dark:text-slate-400">Safe readiness indicators only; secret values are never returned.</p></div></div>
+        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-slate-500">Runtime mode</p><strong className="mt-1 block">{snapshot?.environment?.nodeEnv || '—'}</strong></div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-slate-500">Listen port</p><strong className="mt-1 block tabular-nums">{snapshot?.environment?.port || '—'}</strong></div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-slate-500">Admin token</p><strong className="mt-1 block">{snapshot?.environment?.adminTokenConfigured ? 'Configured' : 'Missing'}</strong></div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-slate-500">Custom data file</p><strong className="mt-1 block">{snapshot?.environment?.customDataFile ? 'Configured' : 'Default path'}</strong></div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-slate-500">Browser env flag</p><strong className="mt-1 block">{snapshot?.environment?.browserFlag ? 'Enabled' : 'Disabled'}</strong></div>
+        </div>
       </section>
 
       <section className={panel}>
