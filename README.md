@@ -74,3 +74,8 @@ NODE_ENV=production npx tsx server.ts
 ## Security
 
 Never commit `.env.local`, social access tokens, browser profiles, cookies, or credentials. AI and OAuth secrets remain server-side. Browser-assisted publishing is an optional, self-hosted feature and must remain disabled unless explicitly configured; it must never bypass MFA, CAPTCHA, platform rate limits, or account safety controls.
+
+
+### Manual publishing and local browser assistance
+
+The Scheduler now supports due-draft reminders, creator confirmation, and optional Playwright-assisted opening of platform pages. Enable browser assistance only on a trusted self-hosted desktop by setting `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true` and installing Chromium with `npx playwright install chromium`. The creator still reviews and submits each post. Queue and audit-log data persist locally in `data/scheduler-state.json` by default; configure `PULSECRAFT_DATA_FILE` for another path. OAuth and webhook secrets are not written to that file.
