@@ -69,6 +69,7 @@ interface ConfigurationDockProps {
   onSyncServerState: () => Promise<{ ok: boolean; message: string }>;
   onResetWorkspaceDefaults: () => Promise<void>;
   platformAuths: PlatformAuthRecord[];
+  adminToken: string;
   scheduledCount: number;
   collisionCount: number;
   onNavigateTab: (tab: StudioTab) => void;
@@ -362,6 +363,7 @@ export default function ConfigurationDock({
   onSyncServerState,
   onResetWorkspaceDefaults,
   platformAuths,
+  adminToken,
   scheduledCount,
   collisionCount,
   onNavigateTab,
@@ -387,7 +389,7 @@ export default function ConfigurationDock({
     try {
       const [hRes, aRes, pRes] = await Promise.all([
         fetch('/api/health'),
-        fetch('/api/auth/platforms'),
+        fetch('/api/auth/platforms', { headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined }),
         fetch('/api/ai/providers'),
       ]);
       if (hRes.ok) {
@@ -411,7 +413,7 @@ export default function ConfigurationDock({
     } finally {
       setLoadingEnv(false);
     }
-  }, []);
+  }, [adminToken]);
 
   useEffect(() => {
     if (!open) return;
