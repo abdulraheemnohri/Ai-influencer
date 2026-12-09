@@ -39,6 +39,7 @@ jobs:
           app/api/scheduler/queue/route.ts
           app/api/auth/platforms/route.ts
           app/api/auth/platforms/direct/route.ts
+          app/api/live/ticket/route.ts
           app/api/auth/platforms/url/route.ts
           app/api/auth/platforms/verify/route.ts
           app/api/settings/route.ts
@@ -55,9 +56,12 @@ jobs:
           lib/ws-security.ts
           lib/webhook-security.ts
           lib/publish-lock.ts
+          lib/live-tickets.ts
           server.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
+          components/VoiceAudioPanel.tsx
+          components/InfluencerStudioApp.tsx
           components/SettingsPanel.tsx
           components/ConfigurationDock.tsx
           tests/server-control.test.ts
@@ -65,6 +69,7 @@ jobs:
           tests/ws-security.test.ts
           tests/webhook-security.test.ts
           tests/publish-lock.test.ts
+          tests/live-tickets.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
           scripts/start.mjs
