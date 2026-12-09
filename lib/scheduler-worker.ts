@@ -25,6 +25,7 @@ const workerGlobal = globalThis as typeof globalThis & {
 };
 
 export interface SchedulerWorkerStatus {
+  enabled: boolean;
   running: boolean;
   intervalSeconds: number;
   startedAt: string | null;
@@ -65,6 +66,7 @@ export function runDueReminderTick(now = Date.now()): number {
 export function getSchedulerWorkerStatus(): SchedulerWorkerStatus {
   const metrics = workerGlobal.__pulsecraftSchedulerWorkerMetrics;
   return {
+    enabled: process.env.PULSECRAFT_SCHEDULER_WORKER_ENABLED === 'true',
     running: Boolean(workerGlobal.__pulsecraftSchedulerWorker),
     intervalSeconds: INTERVAL_MS / 1000,
     startedAt: metrics?.startedAt ?? null,
@@ -78,6 +80,10 @@ export function getSchedulerWorkerStatus(): SchedulerWorkerStatus {
 
 export function startSchedulerWorker(): void {
   if (workerGlobal.__pulsecraftSchedulerWorker) return;
+  if (process.env.PULSECRAFT_SCHEDULER_WORKER_ENABLED !== 'true') {
+    console.info('[PulseCraft] Background scheduler worker disabled. Set PULSECRAFT_SCHEDULER_WORKER_ENABLED=true on exactly one server instance to enable it.');
+    return;
+  }
 
   workerGlobal.__pulsecraftSchedulerWorkerMetrics = {
     startedAt: new Date().toISOString(),
