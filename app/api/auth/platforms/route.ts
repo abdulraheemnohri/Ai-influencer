@@ -177,7 +177,7 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  const aiProviderSecrets = getAiProvidersCatalog().map((provider) => ({
+  const aiProviderSecrets = (await getAiProvidersCatalog()).map((provider) => ({
     id: provider.id,
     name: provider.name,
     tier: provider.tier,
