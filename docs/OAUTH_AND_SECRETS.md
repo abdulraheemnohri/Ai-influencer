@@ -13,6 +13,8 @@ PulseCraft follows a strict server-side secret boundary: **API keys and OAuth cl
 
 ## 2. Core & External AI Variables
 
+| `PULSECRAFT_ADMIN_TOKEN` | Optional | Protects remote Server Control Center access. Generate a high-entropy value with `openssl rand -hex 32`; never commit the value. Localhost control works without this token. |
+
 | Variable | Required? | Purpose |
 | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | **Required** | Powers Gemini Strategy Copilot, Hashtag AI, Decisions API, Engagement Monitor, Trends, Media & Live Audio |
