@@ -20,7 +20,7 @@ import {
 async function dispatchLiveOAuthPost(
   post: ScheduledPost,
   accessToken: string
-): Promise<{ ok: true; detail: string } | { ok: false; reason: string }> {
+): Promise<{ ok: true; detail: string; platformPostId: string } | { ok: false; reason: string; uncertain?: boolean }> {
   const fullBody = `${post.content}${
     post.hashtags && post.hashtags.length > 0
       ? `
@@ -46,9 +46,21 @@ ${post.hashtags.join(' ')}`
         reason: `X API rejected post (${xRes.status}): ${errText.slice(0, 160)}`,
       };
     }
+    const xPayload = (await xRes.json().catch(() => null)) as
+      | { data?: { id?: string } }
+      | null;
+    const platformPostId = xPayload?.data?.id?.trim();
+    if (!platformPostId) {
+      return {
+        ok: false,
+        uncertain: true,
+        reason: 'X returned a successful response without a verifiable post ID. Check the account before confirming or skipping; automatic retry is held to prevent duplicates.',
+      };
+    }
     return {
       ok: true,
-      detail: 'Dispatched live to X v2 /tweets endpoint via OAuth 2.0.',
+      platformPostId,
+      detail: `Published to X v2 /tweets (post ID ${platformPostId}) via OAuth 2.0.`,
     };
   }
 
@@ -96,9 +108,20 @@ ${post.hashtags.join(' ')}`
         reason: `LinkedIn ugcPosts rejected (${liRes.status}): ${errText.slice(0, 160)}`,
       };
     }
+    const platformPostId =
+      liRes.headers.get('x-restli-id') ||
+      (await liRes.json().catch(() => null) as { id?: string } | null)?.id;
+    if (!platformPostId?.trim()) {
+      return {
+        ok: false,
+        uncertain: true,
+        reason: 'LinkedIn returned a successful response without a verifiable post URN. Check the account before confirming or skipping; automatic retry is held to prevent duplicates.',
+      };
+    }
     return {
       ok: true,
-      detail: 'Dispatched live to LinkedIn UGC Posts API via OAuth 2.0.',
+      platformPostId: platformPostId.trim(),
+      detail: `Published to LinkedIn UGC Posts (post ${platformPostId.trim()}) via OAuth 2.0.`,
     };
   }
 
@@ -139,9 +162,21 @@ ${post.hashtags.join(' ')}`
         reason: `Threads publish failed (${publishRes.status}): ${errText.slice(0, 150)}`,
       };
     }
+    const published = (await publishRes.json().catch(() => null)) as
+      | { id?: string }
+      | null;
+    const platformPostId = published?.id?.trim();
+    if (!platformPostId) {
+      return {
+        ok: false,
+        uncertain: true,
+        reason: 'Threads returned a successful publish response without a verifiable post ID. Check the account before confirming or skipping; automatic retry is held to prevent duplicates.',
+      };
+    }
     return {
       ok: true,
-      detail: 'Dispatched live to Threads API via OAuth 2.0.',
+      platformPostId,
+      detail: `Published to Threads (post ID ${platformPostId}) via OAuth 2.0.`,
     };
   }
 
@@ -434,13 +469,17 @@ export async function POST(req: NextRequest) {
         try {
           const result = await dispatchLiveOAuthPost(post, activeToken);
           if (!result.ok) {
+            if (result.uncertain) {
+              awaitingManualIds.add(post.id);
+              dailyCounts.set(dayKey, currentDayCount + 1);
+            }
             logs.push({
               id: `pub-${crypto.randomUUID().slice(0, 8)}`,
               postId: post.id,
               platform: post.platform,
               title: post.title,
               mode,
-              outcome: 'Failed',
+              outcome: result.uncertain ? 'Held for Approval' : 'Failed',
               detail: result.reason,
               timestamp: nowIso,
             });
