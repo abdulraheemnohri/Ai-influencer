@@ -8,8 +8,10 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 ARG GEMINI_API_KEY=ci-placeholder
 ARG APP_URL=http://localhost:3000
 
-COPY package.json package-lock.json ./
-RUN npm ci --include=dev --no-audit --no-fund
+COPY package.json ./
+# The repository currently has no committed npm lockfile; install build-time dev dependencies explicitly.
+ENV NODE_ENV=development
+RUN npm install --include=dev --no-audit --no-fund
 
 COPY . .
 ENV NODE_ENV=production
