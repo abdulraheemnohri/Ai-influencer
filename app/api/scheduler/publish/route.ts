@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
+import { workspaceDayKey } from '@/lib/scheduler-worker-policy';
+import { hasVerifiedWebhookPublication, postWebhookJson, validateWebhookUrl, WebhookValidationError } from '@/lib/webhook-security';
 import {
   appendPublishLogs,
   getDirectConnectorSession,
@@ -181,14 +183,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const timezone = projectConfig.timezone || 'UTC';
     const dailyCounts = new Map<string, number>();
     for (const existing of queue) {
-      if (existing.status === 'Published' || existing.manualPublishState === 'awaiting_creator' || existing.manualPublishState === 'opened') {
-        const key = `${existing.platform}:${existing.scheduledAt.slice(0, 10)}`;
+      if (existing.status === 'Published' || existing.manualPublishState === 'awaiting_creator' || existing.manualPublishState === 'opened' || existing.manualPublishState === 'confirmed') {
+        const day = workspaceDayKey(existing.scheduledAt, timezone);
+        if (!day) continue;
+        const key = existing.platform + ':' + day;
         dailyCounts.set(key, (dailyCounts.get(key) || 0) + 1);
       }
     }
-
     const logs: PublishLogEntry[] = [];
     const publishedIds = new Set<string>();
     const awaitingManualIds = new Set<string>();
@@ -205,7 +209,21 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const dayKey = `${post.platform}:${post.scheduledAt.slice(0, 10)}`;
+      const workspaceDay = workspaceDayKey(post.scheduledAt, timezone);
+      if (!workspaceDay) {
+        logs.push({
+          id: 'pub-' + crypto.randomUUID().slice(0, 8),
+          postId: post.id,
+          platform: post.platform,
+          title: post.title,
+          mode,
+          outcome: 'Blocked',
+          detail: 'Invalid scheduled time or workspace timezone (' + timezone + '); correct the schedule before dispatch.',
+          timestamp: nowIso,
+        });
+        continue;
+      }
+      const dayKey = post.platform + ':' + workspaceDay;
       const currentDayCount = dailyCounts.get(dayKey) || 0;
       const cap = auth.dailyPostCap ?? 4;
 
@@ -235,7 +253,7 @@ export async function POST(req: NextRequest) {
           title: post.title,
           mode,
           outcome: 'Held for Approval',
-          detail: `Daily rate cap reached (${currentDayCount}/${cap} posts for ${post.scheduledAt.slice(0, 10)}).`,
+          detail: 'Daily rate cap reached (' + currentDayCount + '/' + cap + ' posts for workspace day ' + workspaceDay + ').',
           timestamp: nowIso,
         });
         continue;
@@ -272,73 +290,87 @@ export async function POST(req: NextRequest) {
 
         if (targetWebhookUrl) {
           try {
-            const hookRes = await fetch(targetWebhookUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                source: 'PulseCraft',
-                mode: 'webhook_direct',
-                platform: post.platform,
-                accountHandle:
-                  directConnector?.accountHandle || auth.accountHandle,
-                post: {
-                  id: post.id,
-                  title: post.title,
-                  content: post.content,
-                  hashtags: post.hashtags,
-                  threadParts: post.threadParts,
-                  mediaSpec: post.mediaSpec,
-                  scheduledAt: post.scheduledAt,
-                },
-                dispatchedAt: nowIso,
-              }),
+            // Validate DNS at dispatch time and pin the request to that resolved address.
+            await validateWebhookUrl(targetWebhookUrl);
+            const hookRes = await postWebhookJson(targetWebhookUrl, {
+              source: 'PulseCraft',
+              mode: 'webhook_direct',
+              platform: post.platform,
+              accountHandle: directConnector?.accountHandle || auth.accountHandle,
+              post: {
+                id: post.id,
+                title: post.title,
+                content: post.content,
+                hashtags: post.hashtags,
+                threadParts: post.threadParts,
+                mediaSpec: post.mediaSpec,
+                scheduledAt: post.scheduledAt,
+              },
+              dispatchedAt: nowIso,
             });
-            if (!hookRes.ok) {
-              const errText = await hookRes.text();
+
+            if (hasVerifiedWebhookPublication(hookRes)) {
+              const receipt = JSON.parse(hookRes.body) as { platformPostId: string };
+              publishedIds.add(post.id);
+              dailyCounts.set(dayKey, currentDayCount + 1);
               logs.push({
-                id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+                id: 'pub-' + crypto.randomUUID().slice(0, 8),
                 postId: post.id,
                 platform: post.platform,
                 title: post.title,
                 mode,
-                outcome: 'Failed',
-                detail: `Webhook bridge returned ${hookRes.status}: ${errText.slice(0, 140)}`,
+                outcome: 'Published',
+                detail: 'Webhook adapter confirmed publication for platform post ' + receipt.platformPostId.trim() + ' (HTTP ' + hookRes.status + ').',
                 timestamp: nowIso,
               });
               continue;
             }
-            publishedIds.add(post.id);
+
+            // 2xx only proves the webhook accepted the job, not that the social platform published it.
+            awaitingManualIds.add(post.id);
             dailyCounts.set(dayKey, currentDayCount + 1);
             logs.push({
-              id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+              id: 'pub-' + crypto.randomUUID().slice(0, 8),
               postId: post.id,
               platform: post.platform,
               title: post.title,
               mode,
-              outcome: 'Published',
-              detail: `Dispatched OAuth-free to ${post.platform} via Webhook Bridge (${new URL(targetWebhookUrl).hostname}).`,
+              outcome: 'Held for Approval',
+              detail: 'Webhook accepted the request (HTTP ' + hookRes.status + ') but returned no verified publication receipt. Check the destination platform, then confirm or skip this draft in Publishing Center. Automatic retry is held to prevent duplicates.',
               timestamp: nowIso,
             });
             continue;
           } catch (err) {
+            if (err instanceof WebhookValidationError) {
+              logs.push({
+                id: 'pub-' + crypto.randomUUID().slice(0, 8),
+                postId: post.id,
+                platform: post.platform,
+                title: post.title,
+                mode,
+                outcome: 'Blocked',
+                detail: 'Webhook destination was blocked by server network policy: ' + err.message,
+                timestamp: nowIso,
+              });
+              continue;
+            }
+
+            // Timeouts/network errors may occur after the receiver accepted the request; do not blindly retry.
+            awaitingManualIds.add(post.id);
+            dailyCounts.set(dayKey, currentDayCount + 1);
             logs.push({
-              id: `pub-${crypto.randomUUID().slice(0, 8)}`,
+              id: 'pub-' + crypto.randomUUID().slice(0, 8),
               postId: post.id,
               platform: post.platform,
               title: post.title,
               mode,
-              outcome: 'Failed',
-              detail:
-                err instanceof Error
-                  ? `Webhook error: ${err.message}`
-                  : 'Webhook network dispatch error.',
+              outcome: 'Held for Approval',
+              detail: err instanceof Error ? 'Webhook outcome is uncertain (' + err.message + '). Verify the destination platform before confirming or skipping; automatic retry is held to prevent duplicates.' : 'Webhook outcome is uncertain. Verify the destination platform before confirming or skipping; automatic retry is held to prevent duplicates.',
               timestamp: nowIso,
             });
             continue;
           }
-        }
-
-        // 3. OAuth-Free Direct API Token OR OAuth 2.0 Token
+        }t API Token OR OAuth 2.0 Token
         const activeToken =
           (directConnector?.mode === 'direct_token'
             ? directConnector._accessToken
