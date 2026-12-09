@@ -1,11 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
 import {
   hasVerifiedWebhookPublication,
   isAllowedWebhookAddress,
   isExplicitPrivateWebhookAddress,
   parseWebhookUrl,
+  postWebhookJson,
 } from '../lib/webhook-security';
+
+async function listen(server: Server): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  return address.port;
+}
+
+async function close(server: Server): Promise<void> {
+  if (!server.listening) return;
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  });
+}
+
+function enablePrivateWebhookTests(): () => void {
+  const previous = process.env.PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK;
+  process.env.PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK = 'true';
+  return () => {
+    if (previous === undefined) delete process.env.PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK;
+    else process.env.PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK = previous;
+  };
+}
 
 test('public IPv4 and globally routable IPv6 webhook destinations are allowed', () => {
   assert.equal(isAllowedWebhookAddress('8.8.8.8'), true);
@@ -69,6 +99,48 @@ test('private webhook targets require an explicit opt-in', () => {
   assert.equal(isAllowedWebhookAddress('0.0.0.0', true), false);
   assert.equal(isAllowedWebhookAddress('fe80::1', true), false);
   assert.equal(isAllowedWebhookAddress('ff02::1', true), false);
+});
+
+test('webhook request aborts as soon as response exceeds byte limit', async () => {
+  const restoreEnv = enablePrivateWebhookTests();
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/plain' });
+    response.end('x'.repeat(256));
+  });
+  try {
+    const port = await listen(server);
+    await assert.rejects(
+      postWebhookJson(`http://127.0.0.1:${port}/hook`, { test: true }, 2_000, 32),
+      /response exceeded the configured size limit/i,
+    );
+  } finally {
+    await close(server);
+    restoreEnv();
+  }
+});
+
+test('webhook absolute deadline stops a receiver that continuously streams bytes', async () => {
+  const restoreEnv = enablePrivateWebhookTests();
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/plain' });
+    response.write('start');
+    const interval = setInterval(() => {
+      if (!response.destroyed) response.write('still-streaming');
+    }, 10);
+    response.on('close', () => clearInterval(interval));
+  });
+  try {
+    const port = await listen(server);
+    const startedAt = Date.now();
+    await assert.rejects(
+      postWebhookJson(`http://127.0.0.1:${port}/stream`, { test: true }, 180, 16_384),
+      /total time limit/i,
+    );
+    assert.ok(Date.now() - startedAt < 2_000, 'absolute deadline should terminate a streaming receiver promptly');
+  } finally {
+    await close(server);
+    restoreEnv();
+  }
 });
 
 test('only a successful JSON webhook receipt can establish publication', () => {
