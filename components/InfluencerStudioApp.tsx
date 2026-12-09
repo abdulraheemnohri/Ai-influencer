@@ -1121,7 +1121,7 @@ export default function InfluencerStudioApp() {
                 />
               )}
 
-              {activeTab === 'voice' && <VoiceAudioPanel platform={platform} />}
+              {activeTab === 'voice' && <VoiceAudioPanel platform={platform} adminToken={serverAdminToken} />}
 
               {activeTab === 'auth' && (
                 <PlatformAuthPanel
