@@ -14,7 +14,7 @@ test('runtime settings return effective safe status without exposing secret valu
     PULSECRAFT_WS_ALLOW_NO_ORIGIN: 'false',
     PULSECRAFT_BROWSER_AUTOMATION_ENABLED: 'true',
     LINKEDIN_API_VERSION: '202611',
-  } as NodeJS.ProcessEnv;
+  } as unknown as NodeJS.ProcessEnv;
 
   const settings = getRuntimeSettingStatuses(env);
   const byName = new Map(settings.map((setting) => [setting.envVar, setting]));
