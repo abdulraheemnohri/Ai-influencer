@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarClock,
   Sparkles,
@@ -123,6 +123,7 @@ export default function SchedulerPanel({
   const [browserBusyPlatform, setBrowserBusyPlatform] = useState<SocialPlatform | null>(null);
   const [browserStatus, setBrowserStatus] = useState('checking');
   const [notificationPermission, setNotificationPermission] = useState('default');
+  const updateScheduledPostsRef = useRef(onUpdateScheduledPosts);
 
   // Quick Custom Post Composer
   const [showCustomForm, setShowCustomForm] = useState(false);
@@ -133,6 +134,10 @@ export default function SchedulerPanel({
   const [customDateTime, setCustomDateTime] = useState('2026-12-12T10:00');
 
   useEffect(() => {
+    updateScheduledPostsRef.current = onUpdateScheduledPosts;
+  }, []);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     if ('Notification' in window) setNotificationPermission(Notification.permission);
     let active = true;
@@ -141,7 +146,7 @@ export default function SchedulerPanel({
         const response = await fetch('/api/scheduler/notifications', { cache: 'no-store' });
         const data = await response.json();
         if (!response.ok || !active) return;
-        if (Array.isArray(data.posts)) onUpdateScheduledPosts(data.posts);
+        if (Array.isArray(data.posts)) updateScheduledPostsRef.current(data.posts);
         if (data.dueCount > 0) {
           setPublishNotice(`${data.dueCount} scheduled post(s) are ready for manual publishing.`);
           if ('Notification' in window && Notification.permission === 'granted') {
