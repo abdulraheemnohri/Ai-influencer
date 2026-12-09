@@ -284,3 +284,10 @@ studio.yourdomain.com {
 3. Expose port `3000` (or bind `process.env.PORT` automatically supported by `server.ts`).
 4. Configure environment variables (`GEMINI_API_KEY`, `APP_URL=https://your-production-domain`, plus desired OAuth/AI secrets) in the platform's secret manager.
 5. Mount persistent writable storage for `PULSECRAFT_DATA_FILE` and configure a single long-lived instance. Do not use serverless functions for the built-in background scheduler.\n6. Verify runtime health via `GET /api/health`.
+
+
+### Custom webhook safety
+
+By default, direct webhook connectors accept HTTPS on port 443 only and reject DNS results pointing at private, loopback, link-local, carrier-NAT, multicast, reserved, or documentation networks. Dispatch uses a pinned resolved address and never follows redirects. A webhook must return JSON `{"published":true,"platformPostId":"..."}` to establish a Published outcome; generic 2xx responses and uncertain network results go to creator confirmation without automatic retry.
+
+Set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` only when connecting to a trusted private/LAN webhook. This intentionally permits local/private destinations, HTTP, and custom ports, so it increases the server's network exposure.
