@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const APP_ORIGIN_HOST = '127.0.0.1';
 let serverProcess = null;
 let mainWindow = null;
+let serverPort = null;
 let quitting = false;
 
 if (!app.requestSingleInstanceLock()) {
@@ -136,8 +137,13 @@ function createMainWindow(port) {
     if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url);
     return { action: 'deny' };
   });
+  const expectedOrigin = new URL(localUrl).origin;
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(localUrl)) event.preventDefault();
+    try {
+      if (new URL(url).origin !== expectedOrigin) event.preventDefault();
+    } catch {
+      event.preventDefault();
+    }
   });
   mainWindow.once('ready-to-show', () => mainWindow && mainWindow.show());
   mainWindow.on('closed', () => { mainWindow = null; });
@@ -149,9 +155,9 @@ app.whenReady().then(async () => {
     app.setAppUserModelId('com.pulsecraft.desktop');
   }
   try {
-    const port = await getFreePort();
-    await startLocalServer(port);
-    createMainWindow(port);
+    serverPort = await getFreePort();
+    await startLocalServer(serverPort);
+    createMainWindow(serverPort);
   } catch (error) {
     dialog.showErrorBox(
       'Unable to start PulseCraft',
@@ -162,7 +168,11 @@ app.whenReady().then(async () => {
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0 && mainWindow) mainWindow.show();
+  if (BrowserWindow.getAllWindows().length === 0 && serverPort) {
+    createMainWindow(serverPort);
+  } else if (mainWindow) {
+    mainWindow.show();
+  }
 });
 
 app.on('before-quit', () => {
