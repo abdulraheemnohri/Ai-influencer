@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { SocialPlatform } from '@/lib/studio-types';
+import { getServerControlConfig } from '@/lib/server-store';
 import type { BrowserContext as PlaywrightBrowserContext } from 'playwright';
 
 export const runtime = 'nodejs';
@@ -25,7 +26,7 @@ type BrowserContext = PlaywrightBrowserContext;
 const browserGlobal = globalThis as typeof globalThis & { __pulsecraftBrowserContext?: BrowserContext };
 
 function enabled() {
-  return process.env.PULSECRAFT_BROWSER_AUTOMATION_ENABLED === 'true';
+  return process.env.PULSECRAFT_BROWSER_AUTOMATION_ENABLED === 'true' && getServerControlConfig().browserAssistanceRequested;
 }
 
 function isLocalRequest(req: NextRequest) {
