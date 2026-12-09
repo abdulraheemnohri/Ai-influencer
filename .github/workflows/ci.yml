@@ -2,7 +2,7 @@ name: PulseCraft CI
 
 on:
   push:
-    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy]
+    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy, feature/background-scheduler-worker]
   pull_request:
     branches: [main]
 
@@ -51,12 +51,14 @@ jobs:
           lib/admin-auth.ts
           lib/server-control.ts
           lib/scheduler-worker.ts
+          lib/scheduler-worker-policy.ts
           server.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
           components/SettingsPanel.tsx
           components/ConfigurationDock.tsx
           tests/server-control.test.ts
+          tests/scheduler-worker.test.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
       - name: Full repository lint (advisory)
@@ -67,3 +69,8 @@ jobs:
         env:
           GEMINI_API_KEY: ci-placeholder
           APP_URL: http://localhost:3000
+
+      - name: Production server smoke test
+        run: npm run smoke
+        env:
+          GEMINI_API_KEY: ci-placeholder
