@@ -35,7 +35,7 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 
 ## Quick Installation Methods (Choose One)
 
-> Prerequisites: **Node.js 20 LTS+** (or **Bun 1.1+**) and **Git**. Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` and `APP_URL="http://localhost:3000"`.
+> Prerequisites: **Node.js 24.12 LTS+** (or **Bun 1.1+**) and **Git**. Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` and `APP_URL="http://localhost:3000"`.
 
 ### 1. npm (Standard Node.js)
 ```bash
