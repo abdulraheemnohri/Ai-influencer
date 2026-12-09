@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
 import {
-  appendPublishLogs,
+  commitServerQueueAndLogs,
   getServerQueue,
-  updateServerQueuePost,
 } from '@/lib/server-store';
 import type { PublishLogEntry } from '@/lib/studio-types';
 
@@ -26,7 +25,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'A valid postId and action are required.' }, { status: 400 });
     }
 
-    const post = getServerQueue().find((item) => item.id === postId);
+    const queue = getServerQueue();
+    const post = queue.find((item) => item.id === postId);
     if (!post) return NextResponse.json({ error: 'Scheduled post was not found.' }, { status: 404 });
     if (post.status === 'Published' || post.manualPublishState === 'confirmed') {
       return NextResponse.json({ error: 'This post is already confirmed as published.' }, { status: 409 });
@@ -43,7 +43,9 @@ export async function POST(req: NextRequest) {
           ? { manualPublishState: 'skipped' as const }
           : { manualPublishState: 'opened' as const };
 
-    const posts = updateServerQueuePost(postId, patch);
+    const nextQueue = queue.map((item) =>
+      item.id === postId ? { ...item, ...patch, id: item.id } : item
+    );
     const logs: PublishLogEntry[] = action === 'opened'
       ? []
       : [{
@@ -58,7 +60,8 @@ export async function POST(req: NextRequest) {
             : 'Creator skipped this manual publishing draft.',
           timestamp: now,
         }];
-    if (logs.length) appendPublishLogs(logs);
+    const committed = commitServerQueueAndLogs(nextQueue, logs);
+    const posts = committed.queue;
 
     return NextResponse.json({
       posts,
