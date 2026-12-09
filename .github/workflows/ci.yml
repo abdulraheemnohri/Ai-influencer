@@ -45,10 +45,12 @@ jobs:
           lib/scheduler-persistence.ts
           lib/scheduler-time.ts
           lib/platform-policy.ts
+          lib/admin-auth.ts
           lib/server-control.ts
           app/api/server/control/route.ts
           components/ServerControlCenter.tsx
           tests/server-control.test.ts
+          lib/admin-auth.ts
           tests/scheduler-time.test.ts
           tests/platform-policy.test.ts
       - name: Full repository lint (advisory)
