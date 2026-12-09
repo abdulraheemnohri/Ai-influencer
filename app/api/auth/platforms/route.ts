@@ -3,6 +3,7 @@ import { hasValidAdminToken } from '@/lib/admin-auth';
 import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
 import { PLATFORM_PUBLISH_CAPABILITIES } from '@/lib/platform-capabilities';
+import { getRuntimeSettingStatuses } from '@/lib/runtime-settings';
 import { sanitizePlatformAuths } from '@/lib/platform-policy';
 import {
   getEffectivePlatformAuths,
@@ -196,6 +197,7 @@ export async function GET(req: NextRequest) {
       tokenBoundary: 'Server-only session store (zero tokens exposed to browser)',
     },
     platforms,
+    runtimeSettings: getRuntimeSettingStatuses(),
     platformAuths: getEffectivePlatformAuths(),
     aiProviderSecrets,
     apiEndpoints: BACKEND_API_CATALOG,
