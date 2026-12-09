@@ -139,7 +139,6 @@ export default function SchedulerPanel({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if ('Notification' in window) setNotificationPermission(Notification.permission);
     let active = true;
     const checkDuePosts = async () => {
       try {
