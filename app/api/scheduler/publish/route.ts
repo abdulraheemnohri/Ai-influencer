@@ -10,7 +10,6 @@ import {
   setServerQueue,
 } from '@/lib/server-store';
 import {
-  type PlatformAuthRecord,
   type PublishLogEntry,
   type ScheduledPost,
 } from '@/lib/studio-types';
