@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
       const merged = cleaned.map((incoming) => {
         const current = currentById.get(incoming.id);
         if (!current) return incoming;
-        const protectedStatus = current.status === 'Published'
+        const protectedStatus: ScheduledPost['status'] = current.status === 'Published'
           ? 'Published'
           : incoming.status === 'Published'
             ? current.status
