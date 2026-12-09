@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "clean": "next clean",
     "test": "tsx --test tests/scheduler-time.test.ts tests/platform-policy.test.ts tests/server-control.test.ts tests/scheduler-worker.test.ts tests/ws-security.test.ts tests/webhook-security.test.ts tests/publish-lock.test.ts tests/live-tickets.test.ts tests/platform-capabilities.test.ts tests/linkedin-version.test.ts tests/manual-publish.test.ts",
-    "smoke": "node scripts/smoke-server.mjs"
+    "smoke": "node scripts/smoke-server.mjs",
+    "verify:package": "node scripts/verify-package.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",
@@ -50,5 +51,21 @@
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
   },
-  "description": "PulseCraft self-hosted creator operations and AI influencer studio"
+  "description": "PulseCraft self-hosted creator operations and AI influencer studio",
+  "files": [
+    "app/",
+    "components/",
+    "hooks/",
+    "lib/",
+    "public/",
+    "scripts/",
+    "docs/",
+    "server.ts",
+    "next.config.ts",
+    "postcss.config.mjs",
+    "eslint.config.mjs",
+    "tsconfig.json",
+    ".env.example",
+    "README.md"
+  ]
 }
