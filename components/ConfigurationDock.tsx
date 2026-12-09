@@ -131,7 +131,7 @@ const INSTALL_METHODS: Array<{
   {
     id: 'npm',
     label: 'npm',
-    badge: 'Node 20+ Default',
+    badge: 'Node 24+ Default',
     summary: 'Standard Node.js package manager installation and custom server startup.',
     commands: `git clone https://github.com/abdulraheemnohri/Ai-influencer.git && cd Ai-influencer
 cp .env.example .env.local
@@ -196,7 +196,7 @@ NODE_ENV=production yarn tsx server.ts`,
     id: 'docker',
     label: 'Docker',
     badge: 'Container + Compose',
-    summary: 'Isolated Alpine Node 22 container exposing HTTP + /ws/live on port 3000.',
+    summary: 'Isolated Alpine Node 24 container exposing HTTP + /ws/live on port 3000.',
     commands: `cp .env.example .env.local
 # Populate GEMINI_API_KEY and APP_URL in .env.local
 
@@ -250,7 +250,7 @@ pm2 save`,
     summary: 'System packages, systemd service unit, and Nginx/Caddy WebSocket proxy.',
     commands: `# Ubuntu / Debian
 sudo apt update && sudo apt install -y curl git build-essential
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # Fedora: sudo dnf install -y nodejs git
