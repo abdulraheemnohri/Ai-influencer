@@ -395,6 +395,18 @@ export default function SchedulerPanel({
     }
   };
 
+  const handleCloseAssistedBrowser = async () => {
+    try {
+      const response = await fetch('/api/scheduler/browser', { method: 'DELETE' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to close assisted browser.');
+      setBrowserStatus('ready');
+      setPublishNotice('Assisted browser session closed.');
+    } catch (err) {
+      setPublishNotice(err instanceof Error ? err.message : 'Unable to close assisted browser.');
+    }
+  };
+
   const handleOpenAssistedBrowser = async (platformToOpen: SocialPlatform) => {
     setBrowserBusyPlatform(platformToOpen);
     try {
@@ -1867,6 +1879,11 @@ export default function SchedulerPanel({
               {notificationPermission === 'granted' ? 'Desktop Alerts On' : 'Enable Desktop Alerts'}
             </button>
             <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300">Browser: {browserStatus}</span>
+            {browserStatus === 'running' && (
+              <button type="button" onClick={() => void handleCloseAssistedBrowser()} className="rounded-md border border-rose-200 dark:border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10">
+                Close Browser
+              </button>
+            )}
           </div>
         </div>
 
