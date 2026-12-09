@@ -593,7 +593,7 @@ export default function InfluencerStudioApp() {
         persistScheduledPosts(parsed.scheduledPosts as ScheduledPost[]);
         void fetch('/api/scheduler/queue', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
           body: JSON.stringify({
             action: 'sync',
             posts: parsed.scheduledPosts,
@@ -633,7 +633,7 @@ export default function InfluencerStudioApp() {
       fetch('/api/settings', { method: 'DELETE', headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }).catch(() => {}),
       fetch('/api/scheduler/queue', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
         body: JSON.stringify({ action: 'sync', posts: DEFAULT_SCHEDULED_POSTS }),
       }).catch(() => {}),
     ]);
