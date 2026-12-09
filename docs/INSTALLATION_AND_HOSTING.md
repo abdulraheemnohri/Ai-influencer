@@ -6,7 +6,7 @@ Complete guide to installing, configuring, and self-hosting **PulseCraft — Inf
 
 ## 1. System Prerequisites
 
-- **Runtime**: Node.js `20.11+` or `22 LTS` (or **Bun `1.1+`**)
+- **Runtime**: Node.js `24.12+` (LTS) (or **Bun `1.1+`**)
 - **Git**: `2.30+`
 - **Gemini API Key**: Required for AI features — create one at [Google AI Studio](https://aistudio.google.com/apikey)
 - **Port**: `3000` available (`PORT` env var overrides default `3000`)
@@ -121,7 +121,7 @@ New-NetFirewallRule -DisplayName "PulseCraft Port 3000" -Direction Inbound -Prot
 
 ### Windows WSL2 (Ubuntu)
 1. Install WSL2: `wsl --install -d Ubuntu`
-2. Inside the Ubuntu shell, install Node.js 22 and run the Ubuntu instructions below.
+2. Inside the Ubuntu shell, install Node.js 24 and run the Ubuntu instructions below.
 3. Visit `http://localhost:3000` in your Windows browser (WSL2 forwards localhost automatically).
 
 ### macOS (Apple Silicon M1–M4 & Intel)
@@ -144,7 +144,7 @@ NODE_ENV=production npx tsx server.ts
 **Ubuntu / Debian:**
 ```bash
 sudo apt update && sudo apt install -y curl git build-essential
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt install -y nodejs
 ```
 

@@ -1,0 +1,51 @@
+name: PulseCraft CI
+
+on:
+  push:
+    branches: [main, feature/manual-publish-browser-automation]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.12.0
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - name: Unit tests
+        run: npm test
+      - name: TypeScript check
+        run: npx tsc --noEmit
+      - name: Lint changed scheduler code
+        run: >-
+          npx eslint
+          app/api/scheduler/browser/route.ts
+          app/api/scheduler/manual/route.ts
+          app/api/scheduler/notifications/route.ts
+          app/api/scheduler/publish/route.ts
+          app/api/scheduler/queue/route.ts
+          components/SchedulerPanel.tsx
+          lib/server-store.ts
+          lib/scheduler-persistence.ts
+          lib/scheduler-time.ts
+          tests/scheduler-time.test.ts
+      - name: Full repository lint (advisory)
+        run: npm run lint
+        continue-on-error: true
+      - name: Production build
+        run: npm run build
+        env:
+          GEMINI_API_KEY: ci-placeholder
+          APP_URL: http://localhost:3000

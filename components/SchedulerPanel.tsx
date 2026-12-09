@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarClock,
   Sparkles,
@@ -23,6 +23,7 @@ import {
   Clock,
   TrendingUp,
   ShieldCheck,
+  ExternalLink,
 } from 'lucide-react';
 import {
   autoStaggerScheduleConflicts,
@@ -119,6 +120,10 @@ export default function SchedulerPanel({
   >(null);
   const [publishLogs, setPublishLogs] = useState<PublishLogEntry[]>([]);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  const [browserBusyPlatform, setBrowserBusyPlatform] = useState<SocialPlatform | null>(null);
+  const [browserStatus, setBrowserStatus] = useState('checking');
+  const [notificationPermission, setNotificationPermission] = useState('default');
+  const updateScheduledPostsRef = useRef(onUpdateScheduledPosts);
 
   // Quick Custom Post Composer
   const [showCustomForm, setShowCustomForm] = useState(false);
@@ -127,6 +132,62 @@ export default function SchedulerPanel({
   const [customContent, setCustomContent] = useState('');
   const [customHashtags, setCustomHashtags] = useState('#CreatorWorkflow');
   const [customDateTime, setCustomDateTime] = useState('2026-12-12T10:00');
+
+  useEffect(() => {
+    updateScheduledPostsRef.current = onUpdateScheduledPosts;
+  }, [onUpdateScheduledPosts]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let active = true;
+    const checkDuePosts = async () => {
+      try {
+        const response = await fetch('/api/scheduler/notifications', { method: 'POST', cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok || !active) return;
+        if (Array.isArray(data.posts)) updateScheduledPostsRef.current(data.posts);
+        if (data.dueCount > 0) {
+          setPublishNotice(`${data.dueCount} scheduled post(s) are ready for manual publishing.`);
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('PulseCraft: posts ready', {
+              body: `${data.dueCount} scheduled post(s) are waiting for your review.`,
+              tag: 'pulsecraft-due-posts',
+            });
+          }
+        }
+      } catch {
+        // Polling is best-effort; the queue remains usable when offline.
+      }
+    };
+    const checkBrowser = async () => {
+      try {
+        const response = await fetch('/api/scheduler/browser', { cache: 'no-store' });
+        const data = await response.json();
+        if (active) setBrowserStatus(data.status || 'unavailable');
+      } catch {
+        if (active) setBrowserStatus('unavailable');
+      }
+    };
+    void checkDuePosts();
+    void checkBrowser();
+    const interval = window.setInterval(checkDuePosts, 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [onUpdateScheduledPosts]);
+
+  const requestNotificationPermission = async () => {
+    if (!('Notification' in window)) {
+      setPublishNotice('This browser does not support desktop notifications.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setNotificationPermission(permission);
+    setPublishNotice(permission === 'granted'
+      ? 'Desktop notifications enabled.'
+      : 'Desktop notifications were not enabled. In-app reminders will remain available.');
+  };
 
   const togglePlatform = (p: SocialPlatform) => {
     setSelectedPlatforms((prev) =>
@@ -288,6 +349,7 @@ export default function SchedulerPanel({
         posts?: ScheduledPost[];
         logs?: PublishLogEntry[];
         publishedCount?: number;
+        manualReadyCount?: number;
         error?: string;
       };
       if (!res.ok) {
@@ -302,7 +364,7 @@ export default function SchedulerPanel({
       setPublishNotice(
         mode === 'live'
           ? `Live dispatch finished: ${data.publishedCount ?? 0} post(s) published via active connectors.`
-          : `Confirmed manual publish: ${data.publishedCount ?? 0} post(s) marked Published.`
+          : `Manual drafts prepared: ${data.manualReadyCount ?? 0}. Publish natively, then confirm each post in Publishing Center.`
       );
     } catch (err) {
       setPublishNotice(
@@ -311,6 +373,76 @@ export default function SchedulerPanel({
     } finally {
       setPublishingMode(null);
     }
+  };
+
+  const getManualPostText = (post: ScheduledPost) => {
+    const mainText = post.threadParts?.length ? post.threadParts.join('\n\n') : post.content;
+    return `${mainText}${post.hashtags?.length ? `\n\n${post.hashtags.join(' ')}` : ''}`;
+  };
+
+  const handleManualAction = async (
+    postId: string,
+    action: 'opened' | 'confirm' | 'skip'
+  ) => {
+    try {
+      const res = await fetch('/api/scheduler/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postId, action }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Manual publishing action failed.');
+      if (Array.isArray(data.posts)) onUpdateScheduledPosts(data.posts);
+      setPublishNotice(data.message || 'Manual publishing state updated.');
+    } catch (err) {
+      setPublishNotice(err instanceof Error ? err.message : 'Manual publishing action failed.');
+    }
+  };
+
+  const handleCloseAssistedBrowser = async () => {
+    try {
+      const response = await fetch('/api/scheduler/browser', { method: 'DELETE' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to close assisted browser.');
+      setBrowserStatus('ready');
+      setPublishNotice('Assisted browser session closed.');
+    } catch (err) {
+      setPublishNotice(err instanceof Error ? err.message : 'Unable to close assisted browser.');
+    }
+  };
+
+  const handleOpenAssistedBrowser = async (platformToOpen: SocialPlatform) => {
+    setBrowserBusyPlatform(platformToOpen);
+    try {
+      const response = await fetch('/api/scheduler/browser', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: platformToOpen }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Assisted browser could not be opened.');
+      setBrowserStatus('running');
+      setPublishNotice(data.message || `${platformToOpen} opened in assisted browser.`);
+      const post = scheduledPosts.find((item) => item.platform === platformToOpen && (item.manualPublishState === 'awaiting_creator' || item.manualPublishState === 'opened'));
+      if (post) await handleManualAction(post.id, 'opened');
+    } catch (err) {
+      setPublishNotice(err instanceof Error ? err.message : 'Assisted browser could not be opened.');
+    } finally {
+      setBrowserBusyPlatform(null);
+    }
+  };
+
+  const platformComposerUrls: Record<SocialPlatform, string> = {
+    Instagram: 'https://www.instagram.com/',
+    TikTok: 'https://www.tiktok.com/upload',
+    YouTube: 'https://studio.youtube.com/',
+    X: 'https://x.com/compose/post',
+    LinkedIn: 'https://www.linkedin.com/feed/',
+    Facebook: 'https://www.facebook.com/',
+    Threads: 'https://www.threads.net/',
+    Pinterest: 'https://www.pinterest.com/pin-creation-tool/',
+    Snapchat: 'https://my.snapchat.com/',
+    Reddit: 'https://www.reddit.com/submit',
   };
 
   const updateVariant = (
@@ -1221,7 +1353,7 @@ export default function SchedulerPanel({
               ) : (
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
               )}
-              <span>Mark Queue Published</span>
+              <span>Prepare Manual Drafts</span>
             </button>
 
             <button
@@ -1567,15 +1699,17 @@ export default function SchedulerPanel({
                           <Send className="h-3 w-3" />
                           <span>Publish Live</span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={publishingMode !== null}
-                          onClick={() => handleRunQueuePublish('manual', post.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
-                        >
-                          <Check className="h-3 w-3 text-emerald-600" />
-                          <span>Mark Published</span>
-                        </button>
+                        {post.manualPublishState !== 'awaiting_creator' && post.manualPublishState !== 'opened' && (
+                          <button
+                            type="button"
+                            disabled={publishingMode !== null}
+                            onClick={() => handleRunQueuePublish('manual', post.id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+                          >
+                            <Copy className="h-3 w-3 text-indigo-600" />
+                            <span>Prepare Manual Draft</span>
+                          </button>
+                        )}
                       </>
                     )}
 
@@ -1739,6 +1873,76 @@ export default function SchedulerPanel({
             })
           )}
         </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 p-3">
+          <div>
+            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">Publishing reminders & browser assistance</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Due posts are checked every minute while this screen is open. Browser mode is optional and local-only.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void requestNotificationPermission()} className="rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800">
+              {notificationPermission === 'granted' ? 'Desktop Alerts On' : 'Enable Desktop Alerts'}
+            </button>
+            <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300">Browser: {browserStatus}</span>
+            {browserStatus === 'running' && (
+              <button type="button" onClick={() => void handleCloseAssistedBrowser()} className="rounded-md border border-rose-200 dark:border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10">
+                Close Browser
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Creator-controlled Manual Publishing Center */}
+        {scheduledPosts.some((post) => post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened') && (
+          <section className="mt-5 rounded-xl border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/50 dark:bg-indigo-500/5 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Manual Publishing Center</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Copy your platform-ready draft, publish it yourself, then confirm. PulseCraft will not mark it published before your confirmation.</p>
+              </div>
+              <span className="rounded-full bg-indigo-100 dark:bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                {scheduledPosts.filter((post) => post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened').length} awaiting you
+              </span>
+            </div>
+            <div className="space-y-3">
+              {scheduledPosts.filter((post) => post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened').map((post) => (
+                <article key={post.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{post.platform} · {post.title}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Scheduled: {post.scheduledAt.replace('T', ' ')} · {post.manualPublishState === 'opened' ? 'Platform opened' : 'Ready for creator'}</p>
+                    </div>
+                    <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">Awaiting confirmation</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Media requirement: {post.mediaSpec || 'No media requirement specified'}</p>
+                  <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">{getManualPostText(post)}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => handleCopyText(`manual-${post.id}`, getManualPostText(post))} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+                      {copiedKey === `manual-${post.id}` ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKey === `manual-${post.id}` ? 'Copied' : 'Copy Full Post'}
+                    </button>
+                    <button type="button" onClick={() => { window.open(platformComposerUrls[post.platform], '_blank', 'noopener,noreferrer'); void handleManualAction(post.id, 'opened'); }} className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50 dark:bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100">
+                      <ExternalLink className="h-3.5 w-3.5" /> Open {post.platform}
+                    </button>
+                    <button type="button" disabled={browserBusyPlatform !== null || browserStatus !== 'ready' && browserStatus !== 'running'} onClick={() => void handleOpenAssistedBrowser(post.platform)} className="inline-flex items-center gap-1.5 rounded-md border border-violet-200 dark:border-violet-500/40 px-3 py-1.5 text-xs font-medium text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/10 disabled:opacity-40">
+                      <ExternalLink className="h-3.5 w-3.5" /> {browserBusyPlatform === post.platform ? 'Opening…' : 'Assisted Browser'}
+                    </button>
+                    <button type="button" onClick={() => void handleManualAction(post.id, 'confirm')} className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> I Published This
+                    </button>
+                    <button type="button" onClick={() => void handleManualAction(post.id, 'skip')} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
+                      Skip
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {publishNotice && (
+          <p role="status" className="mt-3 text-xs text-indigo-700 dark:text-indigo-300">{publishNotice}</p>
+        )}
 
         {/* Queue Dispatch Execution Log */}
         {publishLogs.length > 0 && (

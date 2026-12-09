@@ -1,0 +1,146 @@
+# Manual Publish & Browser-Assisted Publishing
+
+This document defines the publishing workflow upgrade for PulseCraft. It extends the existing Content Repurposer, Scheduler, platform policy gates, and publish audit log; it does not replace them.
+
+## Goals
+
+1. Preserve the existing native drafts for all 10 supported platforms.
+2. Make manual publishing a genuine creator workflow rather than immediately marking a queued post as Published.
+3. Provide one-click copy and open-platform actions, then require creator confirmation before recording publication.
+4. Offer Playwright as an optional, self-hosted browser-assistance adapter. Official platform APIs remain the preferred automated path.
+5. Never claim a post was published unless an API response or explicit creator confirmation establishes that outcome.
+
+## Manual Publish lifecycle
+
+Use a distinct lifecycle field rather than overloading the existing queue status:
+
+- `Queued`: scheduled and waiting.
+- `Ready`: cleared by the existing decision, platform-auth, and rate-cap gates.
+- `Awaiting Manual Publish`: the scheduled slot is due and the platform-specific draft is ready for the creator.
+- `Published`: creator confirmed that they completed native posting, or a verified official connector returned success.
+- `Failed` / `Skipped`: explicit terminal outcomes with a reason.
+
+Recommended per-post fields:
+
+- `publishMode: 'manual' | 'official_api' | 'browser_assisted'`
+- `manualPublishState: 'not_ready' | 'awaiting_creator' | 'opened' | 'confirmed' | 'skipped'`
+- `manualPublishNotifiedAt?: string`
+- `manualPublishConfirmedAt?: string`
+- `platformComposerUrl?: string`
+
+### Creator flow
+
+1. Scheduler marks a due, policy-cleared post as `Awaiting Manual Publish`.
+2. Dashboard notification/in-app inbox displays platform, account, scheduled time, caption, hashtags, thread parts, and media requirements.
+3. Creator selects **Copy caption**, **Copy hashtags**, **Copy full post**, or **Open platform**.
+4. Creator publishes natively in the platform app/site.
+5. Creator selects **I published this**. Only then does PulseCraft mark the item `Published` and append an audit log.
+6. A separate **Skip** action records a skipped outcome without pretending it was published.
+
+Clipboard access must be initiated by a user gesture. If clipboard permission is unavailable, show selectable text and a fallback copy instruction. Notifications are best-effort: use in-app notifications by default and optional browser notifications only after permission is granted.
+
+## Browser-assisted mode (optional)
+
+### Deployment boundary
+
+Playwright browser automation is an opt-in feature for a trusted, self-hosted installation. It is disabled by default and should not be enabled on a public multi-user deployment without authentication, per-user isolation, and a secure profile-storage design.
+
+Suggested environment variables:
+
+- `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=false`
+- `PULSECRAFT_BROWSER_PROFILE_DIR=./.pulsecraft-browser-profile`
+- `PULSECRAFT_BROWSER_HEADLESS=false`
+
+The browser profile directory must be outside the public web root, excluded from Git, backed up only with explicit user consent, and readable only by the operating-system account running PulseCraft. Do not accept raw cookie strings or browser storage-state JSON through public API requests. The creator signs in interactively in their own local browser profile.
+
+### Safe execution contract
+
+- Playwright is an optional adapter; the app must work fully without it.
+- Use platform-specific adapters with explicit capability declarations. Do not infer that a platform is supported merely because a composer page is reachable.
+- Require a fresh per-post creator confirmation before any final submit action.
+- Do not bypass CAPTCHA, MFA, rate limits, account restrictions, bot detection, or platform safety controls.
+- Do not use stealth plugins, fingerprint spoofing, proxy rotation, or hidden session-cookie extraction.
+- Enforce the existing per-platform daily caps, minimum spacing, approval mode, and audit log before browser actions.
+- Use conservative pacing and stop on unexpected page structure, login prompts, security challenges, or ambiguous composer state.
+- Never retry a submit automatically when the result is uncertain; surface `Needs Review` to prevent duplicate posts.
+- Prefer official APIs whenever the platform offers an approved publishing API and the account has the required scopes.
+- Browser-assisted publishing may be unavailable or disallowed under a platform's terms. Show this as an explicit capability state rather than promising universal posting.
+
+### Adapter contract
+
+Each platform adapter should expose:
+
+- `capability(): { supported: boolean; reason: string }`
+- `openComposer(page): Promise<void>`
+- `fillDraft(page, post): Promise<void>`
+- `verifyDraft(page, post): Promise<{ ready: boolean; reason?: string }>`
+- `submitAfterConfirmation(page): Promise<{ submitted: boolean; reason?: string }>`
+
+Adapters must use maintained, tested selectors and stop safely when selectors do not match. Initial implementation should ship with no platform marked browser-publish-ready until its adapter has integration tests against a dedicated test account and a human-reviewed platform-policy check.
+
+## UI additions
+
+Add a **Publishing Center** section to the Scheduler:
+
+- Tabs: `Ready to Publish`, `Awaiting Confirmation`, `Published`, `Needs Review`.
+- Each draft card: platform, account handle, due time, content preview, media requirements, and policy/readiness status.
+- Actions: `Copy Caption`, `Copy Hashtags`, `Copy Full Post`, `Open Platform`, `I Published This`, `Skip`.
+- Browser-assisted controls appear only when the feature flag is enabled and the selected platform adapter reports a tested capability.
+- Publish history records mode, actor/confirmation source, timestamp, platform, post ID, and outcome.
+
+## API additions
+
+Recommended endpoints:
+
+- `GET /api/scheduler/manual-drafts`: list drafts awaiting creator action.
+- `POST /api/scheduler/manual-drafts/:id/opened`: record that the creator opened the native platform.
+- `POST /api/scheduler/manual-drafts/:id/confirm`: creator-confirmed native publication.
+- `POST /api/scheduler/manual-drafts/:id/skip`: record a skipped draft.
+- `GET /api/scheduler/browser/status`: return feature-flag and adapter capability status without exposing profile data.
+- `POST /api/scheduler/browser/prepare`: open/fill a supported composer after server-side policy checks.
+- `POST /api/scheduler/browser/submit`: require a fresh explicit confirmation token tied to one post and one short-lived browser session.
+
+All endpoints must validate post IDs against the server queue, validate the platform, enforce same-origin/CSRF protection and authentication, and avoid returning access tokens, cookies, or browser profile paths.
+
+## Implementation sequence
+
+1. Add the manual-publish lifecycle and persistence without changing existing queue compatibility.
+2. Add Publishing Center UI, clipboard actions, platform composer links, notifications, and explicit creator confirmation.
+3. Add tests for daily caps, approval holds, duplicate confirmation, skipped posts, and restart persistence.
+4. Add the Playwright feature flag, local-only profile bootstrap, adapter interface, and browser health checks.
+5. Add one platform adapter at a time only after policy review and integration tests.
+6. Update README, API reference, and self-hosting instructions. Run lint, typecheck, build, and the full test suite.
+
+## Acceptance criteria
+
+- Manual mode never silently marks a post as Published.
+- A draft is not marked Published until the creator confirms or a verified official API reports success.
+- Copy/open actions work without social API credentials.
+- Manual mode remains usable when Playwright is not installed.
+- Browser automation is disabled by default and unavailable on unsupported platforms.
+- No cookies, tokens, passwords, or MFA codes are exposed to the browser client or written to logs.
+- Uncertain browser submit outcomes are held for human review, never blindly retried.
+
+
+## Implemented in the current feature branch
+
+The first implementation now includes:
+
+- Manual queue dispatch moves eligible posts into `awaiting_creator`; it no longer marks them Published automatically.
+- `POST /api/scheduler/manual` records `opened`, `confirm`, and `skip` actions. A post becomes Published only after explicit creator confirmation.
+- The Scheduler checks `POST /api/scheduler/notifications` on a 60-second interval while the screen is open. It updates the Publishing Center and can send desktop notifications after browser permission is granted.
+- `lib/scheduler-time.ts` interprets datetime-local values in the configured workspace timezone.
+- Queue, publish logs, and workspace project config are stored atomically in a local JSON file. Set `PULSECRAFT_DATA_FILE` to choose another path. OAuth and webhook credentials are intentionally excluded from this persistence file and remain process-memory-only.
+- The Playwright-assisted browser launcher is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop account that owns the browser profile. The launcher opens a platform page in a persistent local profile; it does not fill or submit posts. The creator signs in and publishes manually.
+
+### Actual implemented endpoints
+
+- `POST /api/scheduler/notifications`: promote due posts into the manual publishing center and return updated queue state. Requires a same-origin request; it is intentionally not a mutating GET.
+- `POST /api/scheduler/manual`: body `{ postId, action: 'opened' | 'confirm' | 'skip' }`.
+- `GET /api/scheduler/browser`: feature-flag and Playwright availability status.
+- `POST /api/scheduler/browser`: body `{ platform }`; open the platform page in the local persistent browser.
+- `DELETE /api/scheduler/browser`: close the local persistent browser session.
+
+### Operational limitations
+
+Notifications are checked only while the Scheduler screen is open; there is no always-on background worker in this phase. Browser assistance requires a graphical self-hosted machine and does not support headless/cloud environments. Persistent JSON storage is intended for a single local instance; do not run multiple replicas against the same file. OAuth and webhook connection sessions are not yet durable across restarts. Protect the data directory with OS-level access controls and include it in backups only if desired.

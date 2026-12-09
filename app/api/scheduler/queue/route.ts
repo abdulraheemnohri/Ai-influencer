@@ -20,7 +20,7 @@ function sanitizePost(raw: unknown): ScheduledPost | null {
 
   const statusRaw = String(obj.status || 'Queued');
   const status: ScheduledPost['status'] =
-    statusRaw === 'Ready' || statusRaw === 'Published' ? statusRaw : 'Queued';
+    statusRaw === 'Ready' ? 'Ready' : 'Queued';
 
   return {
     id:
@@ -74,7 +74,24 @@ export async function POST(req: NextRequest) {
       const cleaned = body.posts
         .map(sanitizePost)
         .filter((p): p is ScheduledPost => p !== null);
-      const updated = setServerQueue(cleaned);
+      const currentById = new Map(getServerQueue().map((post) => [post.id, post]));
+      const merged: ScheduledPost[] = cleaned.map((incoming): ScheduledPost => {
+        const current = currentById.get(incoming.id);
+        if (!current) return incoming;
+        const protectedStatus: ScheduledPost['status'] = current.status === 'Published'
+          ? 'Published'
+          : incoming.status === 'Published'
+            ? current.status
+            : incoming.status;
+        return {
+          ...incoming,
+          status: protectedStatus,
+          manualPublishState: current.manualPublishState,
+          manualPublishNotifiedAt: current.manualPublishNotifiedAt,
+          manualPublishConfirmedAt: current.manualPublishConfirmedAt,
+        };
+      });
+      const updated = setServerQueue(merged);
       return NextResponse.json({ posts: updated, logs: getPublishLogs() });
     }
 
@@ -119,12 +136,14 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Post id is required.' }, { status: 400 });
     }
 
+    const existingPost = getServerQueue().find((post) => post.id === id);
+    if (!existingPost) return NextResponse.json({ error: 'Scheduled post was not found.' }, { status: 404 });
+    if (existingPost.status === 'Published') {
+      return NextResponse.json({ error: 'Published posts cannot be reset through queue editing.' }, { status: 409 });
+    }
+
     const patch: Partial<ScheduledPost> = {};
-    if (
-      body.status === 'Queued' ||
-      body.status === 'Ready' ||
-      body.status === 'Published'
-    ) {
+    if (body.status === 'Queued' || body.status === 'Ready') {
       patch.status = body.status;
     }
     if (typeof body.scheduledAt === 'string' && body.scheduledAt.trim()) {

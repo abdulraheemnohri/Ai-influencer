@@ -14,6 +14,7 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 | **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
 | **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
 | **[OAuth 2.0 & Secrets Guide](./docs/OAUTH_AND_SECRETS.md)** | Complete checklist of all 27 server environment variables, Callback URIs, PKCE flow, Google Workspace client OAuth, and `Settings -> Secrets` setup |
+| **[Manual Publish & Browser Assistance](./docs/MANUAL_PUBLISH_AND_BROWSER_AUTOMATION.md)** | Creator-confirmed publishing, due reminders, local persistence, optional Playwright-assisted browser, and security boundaries |
 
 ---
 
@@ -21,6 +22,7 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 
 - **Modern Responsive Dashboard & Adaptive Device Shell**: Dedicated overview KPIs, platform breakdown, engagement pulse, and live screen switcher (`Auto` · `Mobile Android 412px` · `Tablet 840px Rail` · `PC 1440px+`), plus Android Material 3 bottom navigation and slide-up menu.
 - **Configuration & Project Control Dock**: Slide-over studio dock accessible from the sidebar, tablet rail, desktop dock launcher, and Android menu for workspace identity & guardrails, JSON backup/import, live server sync, visual warning badges on missing OAuth Client IDs/Secrets or AI provider keys, and self-hosted copyable install runbooks.
+- **Creator-Controlled Manual Publishing**: Due-time reminders, copy-full-post, native platform opening, explicit publish confirmation, skipped-draft tracking, and optional local Playwright browser assistance. The browser never submits posts automatically.
 - **Multi-Platform Content Repurposer & Scheduler**:
   - Converts a single core message into short punchy X/Twitter threads with hashtags, visual-first Instagram descriptions, LinkedIn thought-leadership posts, and native drafts for all 10 platforms, plus direct custom post scheduling.
   - **Peak Traffic Schedule Optimizer & Readiness Audit**: Scores slots against platform peak-traffic curves across timezones and cadences (`Prime`, `Balanced`, `High-Frequency`), audits live Platform Auth policies and daily rate caps, and supports live OAuth dispatch or manual publish confirmation.
@@ -33,7 +35,7 @@ A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`
 
 ## Quick Installation Methods (Choose One)
 
-> Prerequisites: **Node.js 20 LTS+** (or **Bun 1.1+**) and **Git**. Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` and `APP_URL="http://localhost:3000"`.
+> Prerequisites: **Node.js 24.12 LTS+** (or **Bun 1.1+**) and **Git**. Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` and `APP_URL="http://localhost:3000"`.
 
 ### 1. npm (Standard Node.js)
 ```bash
@@ -98,3 +100,12 @@ Never commit `.env.local` or hardcode secrets in client code. In Google AI Studi
 - **Social Platform OAuth (Optional)**: `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `THREADS_APP_ID`, `THREADS_APP_SECRET`, `PINTEREST_APP_ID`, `PINTEREST_APP_SECRET`, `SNAPCHAT_CLIENT_ID`, `SNAPCHAT_CLIENT_SECRET`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`
 
 See **[docs/OAUTH_AND_SECRETS.md](./docs/OAUTH_AND_SECRETS.md)** for portal links and Callback URI rules (`http://localhost:3000/api/auth/platforms/callback`).
+
+
+## Manual Publishing & Local Data
+
+Scheduled posts, publish logs, and workspace project settings are persisted locally in `data/scheduler-state.json` by default. Set `PULSECRAFT_DATA_FILE` to change the location. OAuth and webhook credentials are deliberately excluded. Desktop notifications require browser permission and are checked while the Scheduler screen is open.
+
+Optional local browser assistance is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop machine. The creator signs in and completes the final post submission.
+
+Run `npm test` for scheduler timezone tests. GitHub Actions runs tests, lint, and the production build on pushes and pull requests.
