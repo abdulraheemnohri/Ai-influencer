@@ -191,6 +191,34 @@ export function getServerQueue(): ScheduledPost[] {
 }
 
 /**
+ * Commit a queue snapshot and its audit rows as one durable state transition.
+ * In-memory state changes only after the atomic file replacement succeeds.
+ */
+export function commitServerQueueAndLogs(
+  nextQueue: ScheduledPost[],
+  entries: PublishLogEntry[],
+): { queue: ScheduledPost[]; logs: PublishLogEntry[] } {
+  const store = getStore();
+  const boundedQueue = [...nextQueue].slice(0, store.serverControl.maxQueueItems);
+  const nextLogs = [...entries, ...store.publishLogs].slice(
+    0,
+    store.serverControl.publishLogRetention,
+  );
+
+  writePersistedSchedulerState({
+    queue: boundedQueue,
+    publishLogs: nextLogs,
+    projectConfig: store.projectConfig,
+    platformAuths: store.platformAuths,
+    serverControl: store.serverControl,
+  });
+
+  store.queue = boundedQueue;
+  store.publishLogs = nextLogs;
+  return { queue: [...store.queue], logs: [...store.publishLogs] };
+}
+
+/**
  * Atomically promote due posts and append their audit rows in the same
  * persistence write. Re-checks eligibility against the current server queue
  * so stale worker snapshots cannot duplicate a promotion.
@@ -234,23 +262,8 @@ export function promoteDueQueuePostsToCreatorApproval(
     detail: 'Background scheduler marked this Ready post for creator-confirmed publishing. No platform submission was performed.',
     timestamp: notifiedAt,
   }));
-  const nextLogs = [...logs, ...store.publishLogs].slice(
-    0,
-    store.serverControl.publishLogRetention
-  );
-
-  // Persist the complete next snapshot before changing the in-memory state.
-  // If the write fails, the next worker tick will still see these posts as
-  // Ready and can safely retry without losing their audit entries.
-  writePersistedSchedulerState({
-    queue: nextQueue,
-    publishLogs: nextLogs,
-    projectConfig: store.projectConfig,
-    platformAuths: store.platformAuths,
-    serverControl: store.serverControl,
-  });
-  store.queue = nextQueue;
-  store.publishLogs = nextLogs;
+  // Queue promotion and its audit rows are one durable transaction.
+  commitServerQueueAndLogs(nextQueue, logs);
   return eligible.length;
 }
 
