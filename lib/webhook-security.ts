@@ -246,6 +246,7 @@ export async function postWebhookJson(
   return await new Promise<WebhookHttpResult>((resolve, reject) => {
     let absoluteTimeout: ReturnType<typeof setTimeout> | undefined;
     let destroyRequest: ((error: Error) => void) | undefined;
+    let responseAbortReason: Error | undefined;
     const clearDeadline = () => {
       if (absoluteTimeout) clearTimeout(absoluteTimeout);
     };
@@ -260,9 +261,10 @@ export async function postWebhookJson(
           const error = new Error('Webhook response exceeded the configured size limit.');
           // Destroy both the readable response and its request/socket so the
           // peer cannot keep streaming discarded bytes after the limit.
+          responseAbortReason = error;
           clearDeadline();
           destroyRequest?.(error);
-          response.destroy(error);
+          response.destroy();
           return;
         }
         chunks.push(buffer);
@@ -280,11 +282,11 @@ export async function postWebhookJson(
       });
       response.on('aborted', () => {
         clearDeadline();
-        reject(new Error('Webhook response was aborted before completion.'));
+        reject(responseAbortReason || new Error('Webhook response was aborted before completion.'));
       });
       response.on('error', (error) => {
         clearDeadline();
-        reject(error);
+        reject(responseAbortReason || error);
       });
     };
 
