@@ -15,6 +15,12 @@ Persists scheduler enablement, due-reminder enablement, browser-assistance reque
 ### `GET /api/health`
 Returns server uptime, configured AI provider & social OAuth key counts, current backend scheduler queue metrics, and the API endpoint manifest.
 
+### `POST /api/live/ticket` (admin token + same-origin required)
+Issues a cryptographically random, one-time WebSocket ticket for the authenticated creator. The ticket expires after 60 seconds, is not cached, and is consumed when opening `/ws/live`. It is not a replacement for the admin token; clients must keep the admin token in memory and never persist it in URLs or local storage.
+
+### `/ws/live` (WebSocket; valid ticket + allowed Origin required)
+Requires a ticket from `POST /api/live/ticket`. Missing, expired, unknown, or replayed tickets receive HTTP 401 before a Gemini Live session is created. Untrusted browser Origins receive HTTP 403. Live connections are capped and payloads are size-limited.
+
 ---
 
 ## 2. Content Repurposing & Scheduling APIs
