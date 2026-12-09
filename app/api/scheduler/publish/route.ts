@@ -21,7 +21,7 @@ import {
 async function dispatchLiveOAuthPost(
   post: ScheduledPost,
   accessToken: string
-): Promise<{ ok: true; detail: string; platformPostId: string } | { ok: false; reason: string; uncertain?: boolean }> {
+): Promise<{ ok: true; detail: string; platformPostId: string } | { ok: false; reason: string; uncertain?: boolean; manualRequired?: boolean }> {
   const fullBody = `${post.content}${
     post.hashtags && post.hashtags.length > 0
       ? `
@@ -184,6 +184,7 @@ ${post.hashtags.join(' ')}`
   const capability = PLATFORM_PUBLISH_CAPABILITIES[post.platform];
   return {
     ok: false,
+    manualRequired: true,
     reason: capability.detail,
   };
 }
@@ -486,7 +487,7 @@ export async function POST(req: NextRequest) {
         try {
           const result = await dispatchLiveOAuthPost(post, activeToken);
           if (!result.ok) {
-            if (result.uncertain) {
+            if (result.uncertain || result.manualRequired) {
               awaitingManualIds.add(post.id);
               dailyCounts.set(dayKey, currentDayCount + 1);
             }
@@ -496,7 +497,7 @@ export async function POST(req: NextRequest) {
               platform: post.platform,
               title: post.title,
               mode,
-              outcome: result.uncertain ? 'Held for Approval' : 'Failed',
+              outcome: result.uncertain || result.manualRequired ? 'Held for Approval' : 'Failed',
               detail: result.reason,
               timestamp: nowIso,
             });
