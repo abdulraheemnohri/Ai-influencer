@@ -155,7 +155,7 @@ export default function PlatformAuthPanel({
   const loadServerReadiness = useCallback(async () => {
     try {
       const [authRes, healthRes] = await Promise.all([
-        fetch('/api/auth/platforms', { headers: adminAuthHeaders }),
+        fetch('/api/auth/platforms', { headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined }),
         fetch('/api/health'),
       ]);
       if (authRes.ok) {
@@ -199,7 +199,7 @@ export default function PlatformAuthPanel({
     } catch {
       // ignore network error on metadata load
     }
-  }, []);
+  }, [adminToken]);
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -382,7 +382,7 @@ export default function PlatformAuthPanel({
       const allPlatforms = platformAuths.map((a) => a.platform);
       const res = await fetch('/api/auth/platforms/direct', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           platforms: allPlatforms,
           mode,
@@ -509,7 +509,7 @@ export default function PlatformAuthPanel({
     try {
       const res = await fetch('/api/auth/platforms/verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           platform: auth.platform,
           authRecord: auth,
