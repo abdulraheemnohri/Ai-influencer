@@ -38,6 +38,7 @@ jobs:
           app/api/scheduler/publish/route.ts
           app/api/scheduler/queue/route.ts
           app/api/auth/platforms/route.ts
+          app/api/health/route.ts
           app/api/scheduler/publish/route.ts
           app/api/auth/platforms/direct/route.ts
           app/api/live/ticket/route.ts
