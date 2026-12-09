@@ -205,7 +205,7 @@ The package is the application source distribution, not a hosted service. It sti
 
 ## 6. Persistent Storage & Runtime Requirements
 
-- Set `PULSECRAFT_SCHEDULER_WORKER_ENABLED=true` only on the single long-running Node.js instance that should process due reminders. Leave it `false` on all other replicas.
+- Add `PULSECRAFT_SCHEDULER_WORKER_ENABLED=true` to `.env.local` only on the single long-running Node.js instance that should process due reminders. Leave it `false` on all other replicas; the sample default is disabled.
 - Keep `PULSECRAFT_DATA_FILE` on writable persistent storage. The default is `data/scheduler-state.json` under the application directory.
 - Keep `.env.local`, OAuth credentials, provider keys, browser profiles, and data files outside public web assets and exclude them from source control.
 - Multi-instance or serverless deployments are not supported by the built-in JSON store/worker. A shared transactional database and leader coordination are required before running multiple replicas.
