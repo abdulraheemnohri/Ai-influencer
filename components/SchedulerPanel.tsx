@@ -422,6 +422,7 @@ export default function SchedulerPanel({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Assisted browser could not be opened.');
+      setBrowserStatus('running');
       setPublishNotice(data.message || `${platformToOpen} opened in assisted browser.`);
       const post = scheduledPosts.find((item) => item.platform === platformToOpen && (item.manualPublishState === 'awaiting_creator' || item.manualPublishState === 'opened'));
       if (post) await handleManualAction(post.id, 'opened');
