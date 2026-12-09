@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity, AlertTriangle, CheckCircle2, Clock3, Database, HardDrive,
+  Activity, AlertTriangle, CheckCircle2, Clock3,
   RefreshCw, Save, Server, ShieldCheck, SlidersHorizontal, Workflow,
 } from 'lucide-react';
 import type { ServerControlConfig } from '@/lib/server-control';
