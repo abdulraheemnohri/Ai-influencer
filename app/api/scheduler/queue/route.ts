@@ -20,7 +20,7 @@ function sanitizePost(raw: unknown): ScheduledPost | null {
 
   const statusRaw = String(obj.status || 'Queued');
   const status: ScheduledPost['status'] =
-    statusRaw === 'Ready' || statusRaw === 'Published' ? statusRaw : 'Queued';
+    statusRaw === 'Ready' ? 'Ready' : 'Queued';
 
   return {
     id:
@@ -136,11 +136,14 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Post id is required.' }, { status: 400 });
     }
 
+    const existingPost = getServerQueue().find((post) => post.id === id);
+    if (!existingPost) return NextResponse.json({ error: 'Scheduled post was not found.' }, { status: 404 });
+    if (existingPost.status === 'Published') {
+      return NextResponse.json({ error: 'Published posts cannot be reset through queue editing.' }, { status: 409 });
+    }
+
     const patch: Partial<ScheduledPost> = {};
-    if (
-      body.status === 'Queued' ||
-      body.status === 'Ready'
-    ) {
+    if (body.status === 'Queued' || body.status === 'Ready') {
       patch.status = body.status;
     }
     if (typeof body.scheduledAt === 'string' && body.scheduledAt.trim()) {
