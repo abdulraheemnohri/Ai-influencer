@@ -23,6 +23,7 @@ import {
   Clock,
   TrendingUp,
   ShieldCheck,
+  ExternalLink,
 } from 'lucide-react';
 import {
   autoStaggerScheduleConflicts,
@@ -288,6 +289,7 @@ export default function SchedulerPanel({
         posts?: ScheduledPost[];
         logs?: PublishLogEntry[];
         publishedCount?: number;
+        manualReadyCount?: number;
         error?: string;
       };
       if (!res.ok) {
@@ -302,7 +304,7 @@ export default function SchedulerPanel({
       setPublishNotice(
         mode === 'live'
           ? `Live dispatch finished: ${data.publishedCount ?? 0} post(s) published via active connectors.`
-          : `Confirmed manual publish: ${data.publishedCount ?? 0} post(s) marked Published.`
+          : `Manual drafts prepared: ${data.manualReadyCount ?? 0}. Publish natively, then confirm each post in Publishing Center.`
       );
     } catch (err) {
       setPublishNotice(
@@ -311,6 +313,38 @@ export default function SchedulerPanel({
     } finally {
       setPublishingMode(null);
     }
+  };
+
+  const handleManualAction = async (
+    postId: string,
+    action: 'opened' | 'confirm' | 'skip'
+  ) => {
+    try {
+      const res = await fetch('/api/scheduler/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postId, action }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Manual publishing action failed.');
+      if (Array.isArray(data.posts)) onUpdateScheduledPosts(data.posts);
+      setPublishNotice(data.message || 'Manual publishing state updated.');
+    } catch (err) {
+      setPublishNotice(err instanceof Error ? err.message : 'Manual publishing action failed.');
+    }
+  };
+
+  const platformComposerUrls: Record<SocialPlatform, string> = {
+    Instagram: 'https://www.instagram.com/',
+    TikTok: 'https://www.tiktok.com/upload',
+    YouTube: 'https://studio.youtube.com/',
+    X: 'https://x.com/compose/post',
+    LinkedIn: 'https://www.linkedin.com/feed/',
+    Facebook: 'https://www.facebook.com/',
+    Threads: 'https://www.threads.net/',
+    Pinterest: 'https://www.pinterest.com/pin-creation-tool/',
+    Snapchat: 'https://my.snapchat.com/',
+    Reddit: 'https://www.reddit.com/submit',
   };
 
   const updateVariant = (
@@ -1573,8 +1607,8 @@ export default function SchedulerPanel({
                           onClick={() => handleRunQueuePublish('manual', post.id)}
                           className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
                         >
-                          <Check className="h-3 w-3 text-emerald-600" />
-                          <span>Mark Published</span>
+                          <Copy className="h-3 w-3 text-indigo-600" />
+                          <span>Prepare Manual Draft</span>
                         </button>
                       </>
                     )}
@@ -1739,6 +1773,54 @@ export default function SchedulerPanel({
             })
           )}
         </div>
+
+        {/* Creator-controlled Manual Publishing Center */}
+        {scheduledPosts.some((post) => post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened') && (
+          <section className="mt-5 rounded-xl border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/50 dark:bg-indigo-500/5 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Manual Publishing Center</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Copy your platform-ready draft, publish it yourself, then confirm. PulseCraft will not mark it published before your confirmation.</p>
+              </div>
+              <span className="rounded-full bg-indigo-100 dark:bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                {scheduledPosts.filter((post) => post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened').length} awaiting you
+              </span>
+            </div>
+            <div className="space-y-3">
+              {scheduledPosts.filter((post) => post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened').map((post) => (
+                <article key={post.id} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{post.platform} · {post.title}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Scheduled: {post.scheduledAt.replace('T', ' ')} · {post.manualPublishState === 'opened' ? 'Platform opened' : 'Ready for creator'}</p>
+                    </div>
+                    <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">Awaiting confirmation</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">{post.content}{post.hashtags?.length ? `\n\n${post.hashtags.join(' ')}` : ''}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => handleCopyText(`manual-${post.id}`, `${post.content}${post.hashtags?.length ? `\n\n${post.hashtags.join(' ')}` : ''}`)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+                      {copiedKey === `manual-${post.id}` ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKey === `manual-${post.id}` ? 'Copied' : 'Copy Full Post'}
+                    </button>
+                    <button type="button" onClick={() => { window.open(platformComposerUrls[post.platform], '_blank', 'noopener,noreferrer'); void handleManualAction(post.id, 'opened'); }} className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 dark:border-indigo-500/40 bg-indigo-50 dark:bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100">
+                      <ExternalLink className="h-3.5 w-3.5" /> Open {post.platform}
+                    </button>
+                    <button type="button" onClick={() => void handleManualAction(post.id, 'confirm')} className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> I Published This
+                    </button>
+                    <button type="button" onClick={() => void handleManualAction(post.id, 'skip')} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
+                      Skip
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {publishNotice && (
+          <p role="status" className="mt-3 text-xs text-indigo-700 dark:text-indigo-300">{publishNotice}</p>
+        )}
 
         {/* Queue Dispatch Execution Log */}
         {publishLogs.length > 0 && (
