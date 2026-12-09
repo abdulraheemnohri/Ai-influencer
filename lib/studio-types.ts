@@ -259,6 +259,9 @@ export interface ScheduledPost {
   mediaSpec: string;
   scheduledAt: string;
   status: 'Queued' | 'Ready' | 'Published';
+  manualPublishState?: 'awaiting_creator' | 'opened' | 'confirmed' | 'skipped';
+  manualPublishNotifiedAt?: string;
+  manualPublishConfirmedAt?: string;
   optimalScore?: number;
   optimalWindowLabel?: string;
 }
