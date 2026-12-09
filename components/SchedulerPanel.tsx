@@ -1255,7 +1255,7 @@ export default function SchedulerPanel({
               ) : (
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
               )}
-              <span>Mark Queue Published</span>
+              <span>Prepare Manual Drafts</span>
             </button>
 
             <button
@@ -1601,15 +1601,17 @@ export default function SchedulerPanel({
                           <Send className="h-3 w-3" />
                           <span>Publish Live</span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={publishingMode !== null}
-                          onClick={() => handleRunQueuePublish('manual', post.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
-                        >
-                          <Copy className="h-3 w-3 text-indigo-600" />
-                          <span>Prepare Manual Draft</span>
-                        </button>
+                        {post.manualPublishState !== 'awaiting_creator' && post.manualPublishState !== 'opened' && (
+                          <button
+                            type="button"
+                            disabled={publishingMode !== null}
+                            onClick={() => handleRunQueuePublish('manual', post.id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+                          >
+                            <Copy className="h-3 w-3 text-indigo-600" />
+                            <span>Prepare Manual Draft</span>
+                          </button>
+                        )}
                       </>
                     )}
 
