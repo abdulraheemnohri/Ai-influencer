@@ -106,6 +106,12 @@ export const BACKEND_API_CATALOG = [
     description: 'Catalog & multi-provider testing (Gemini, Groq, OpenRouter, OpenAI, Anthropic, Mistral)',
   },
   {
+    method: 'GET',
+    path: '/api/auth/platforms',
+    category: 'Authorization',
+    description: 'Returns OAuth readiness, connection state, and the implemented publication capability per platform',
+  },
+  {
     method: 'POST',
     path: '/api/live/ticket',
     category: 'Realtime Voice',
