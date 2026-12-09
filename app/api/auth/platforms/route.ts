@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
 import {
+  getServerPlatformAuths,
   listSanitizedDirectConnectors,
   listSanitizedOAuthSessions,
+  setServerPlatformAuths,
 } from '@/lib/server-store';
 import {
   DEFAULT_PLATFORM_AUTHS,
