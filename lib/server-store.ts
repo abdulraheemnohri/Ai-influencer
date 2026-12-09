@@ -107,7 +107,8 @@ export function getServerControlConfig(): ServerControlConfig {
 
 export function setServerControlConfig(config: ServerControlConfig): ServerControlConfig {
   const store = getStore();
-  store.serverControl = { ...config };
+  // Never lower the configured limit below the number of posts already stored.
+  store.serverControl = { ...config, maxQueueItems: Math.max(config.maxQueueItems, store.queue.length) };
   persistStore(store);
   return { ...store.serverControl };
 }
@@ -162,8 +163,8 @@ export function addToServerQueue(items: ScheduledPost[]): ScheduledPost[] {
   const store = getStore();
   const existingIds = new Set(store.queue.map((p) => p.id));
   const fresh = items.filter((item) => !existingIds.has(item.id));
-  const maxItems = store.serverControl.maxQueueItems;
-  store.queue = [...fresh, ...store.queue].slice(0, maxItems);
+  const availableSlots = Math.max(0, store.serverControl.maxQueueItems - store.queue.length);
+  store.queue = [...fresh.slice(0, availableSlots), ...store.queue];
   persistStore(store);
   return [...store.queue];
 }
