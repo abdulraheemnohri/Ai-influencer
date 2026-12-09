@@ -7,6 +7,7 @@ import {
   type ScheduledPost,
   type SocialPlatform,
 } from '@/lib/studio-types';
+import { readPersistedSchedulerState, writePersistedSchedulerState } from '@/lib/scheduler-persistence';
 
 export interface ServerOAuthSession {
   platform: SocialPlatform;
@@ -63,14 +64,26 @@ const globalForStore = globalThis as unknown as {
   __pulsecraftServerStore?: PulseCraftServerState;
 };
 
+function persistStore(store: PulseCraftServerState): void {
+  // OAuth tokens and direct-connector credentials are deliberately excluded.
+  writePersistedSchedulerState({
+    queue: store.queue,
+    publishLogs: store.publishLogs,
+    projectConfig: store.projectConfig,
+  });
+}
+
 function getStore(): PulseCraftServerState {
   if (!globalForStore.__pulsecraftServerStore) {
+    const persisted = readPersistedSchedulerState();
     globalForStore.__pulsecraftServerStore = {
-      queue: [...DEFAULT_SCHEDULED_POSTS],
-      publishLogs: [],
+      queue: Array.isArray(persisted?.queue) ? persisted.queue : [...DEFAULT_SCHEDULED_POSTS],
+      publishLogs: Array.isArray(persisted?.publishLogs) ? persisted.publishLogs : [],
       oauthSessions: {},
       directConnectors: {},
-      projectConfig: { ...DEFAULT_PROJECT_CONFIG },
+      projectConfig: persisted?.projectConfig && typeof persisted.projectConfig === 'object'
+        ? { ...DEFAULT_PROJECT_CONFIG, ...persisted.projectConfig }
+        : { ...DEFAULT_PROJECT_CONFIG },
     };
   }
   if (!globalForStore.__pulsecraftServerStore.directConnectors) {
@@ -91,12 +104,14 @@ export function updateServerProjectConfig(
     ...store.projectConfig,
     ...patch,
   };
+  persistStore(store);
   return { ...store.projectConfig };
 }
 
 export function resetServerProjectConfig(): ProjectControlConfig {
   const store = getStore();
   store.projectConfig = { ...DEFAULT_PROJECT_CONFIG };
+  persistStore(store);
   return { ...store.projectConfig };
 }
 
@@ -107,6 +122,7 @@ export function getServerQueue(): ScheduledPost[] {
 export function setServerQueue(next: ScheduledPost[]): ScheduledPost[] {
   const store = getStore();
   store.queue = [...next];
+  persistStore(store);
   return [...store.queue];
 }
 
@@ -115,6 +131,7 @@ export function addToServerQueue(items: ScheduledPost[]): ScheduledPost[] {
   const existingIds = new Set(store.queue.map((p) => p.id));
   const fresh = items.filter((item) => !existingIds.has(item.id));
   store.queue = [...fresh, ...store.queue];
+  persistStore(store);
   return [...store.queue];
 }
 
@@ -126,12 +143,14 @@ export function updateServerQueuePost(
   store.queue = store.queue.map((item) =>
     item.id === postId ? { ...item, ...patch, id: item.id } : item
   );
+  persistStore(store);
   return [...store.queue];
 }
 
 export function deleteServerQueuePost(postId: string): ScheduledPost[] {
   const store = getStore();
   store.queue = store.queue.filter((item) => item.id !== postId);
+  persistStore(store);
   return [...store.queue];
 }
 
@@ -142,6 +161,7 @@ export function getPublishLogs(): PublishLogEntry[] {
 export function appendPublishLogs(entries: PublishLogEntry[]): PublishLogEntry[] {
   const store = getStore();
   store.publishLogs = [...entries, ...store.publishLogs].slice(0, 50);
+  persistStore(store);
   return [...store.publishLogs];
 }
 
