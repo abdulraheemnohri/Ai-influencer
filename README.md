@@ -16,8 +16,8 @@ PulseCraft is published as a scoped npm package in GitHub Packages: `@abdulrahee
 
 | Document | Contents |
 | :--- | :--- |
-| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, GHCR publishing, image installation, persistent storage, and package visibility |
-| **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, Docker, Compose, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
+| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, npm package publishing, source archives, persistent storage, and package visibility |
+| **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
 | **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
 | **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |
 | **[OAuth 2.0 & Secrets Guide](./docs/OAUTH_AND_SECRETS.md)** | Complete checklist of all 27 server environment variables, Callback URIs, PKCE flow, Google Workspace client OAuth, and `Settings -> Secrets` setup |
@@ -76,12 +76,6 @@ yarn install
 yarn dev
 ```
 
-### 5. Docker / Docker Compose
-```bash
-cp .env.example .env.local
-docker compose up -d --build
-```
-
 For full OS-specific instructions (**Windows 10/11 & WSL2**, **macOS**, **Ubuntu/Debian/Fedora/Arch**, **Android Termux**, **PM2**, **`systemd`**, **Nginx/Caddy**, and **Cloud Hosting**), read **[docs/INSTALLATION_AND_HOSTING.md](./docs/INSTALLATION_AND_HOSTING.md)**.
 
 ---
@@ -111,7 +105,7 @@ See **[docs/OAUTH_AND_SECRETS.md](./docs/OAUTH_AND_SECRETS.md)** for portal link
 
 ## Manual Publishing & Local Data
 
-Scheduled posts, publish logs, and workspace project settings are persisted locally in `data/scheduler-state.json` by default. Set `PULSECRAFT_DATA_FILE` to change the location. OAuth and webhook credentials are deliberately excluded. Desktop notifications require browser permission and are checked while the Scheduler screen is open.
+Scheduled posts, publish logs, and workspace project settings are persisted locally in `data/scheduler-state.json` by default. Set `PULSECRAFT_DATA_FILE` to change the location. OAuth and webhook credentials are deliberately excluded. The self-hosted `server.ts` runtime starts a background due-reminder worker that checks every 30 seconds and moves eligible Ready posts into creator approval. The Scheduler UI still polls for updates and desktop notifications require browser permission.
 
 Optional local browser assistance is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop machine. The creator signs in and completes the final post submission.
 
