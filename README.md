@@ -109,7 +109,7 @@ Scheduled posts, publish logs, and workspace project settings are persisted loca
 
 Custom webhooks are SSRF-protected by default: public HTTPS/443 destinations only, public-IP DNS validation and address pinning, no redirects, and an explicit publication receipt is required before a post can be marked Published. Private/LAN webhooks require the deliberate `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` opt-in.
 
-The live voice WebSocket validates browser origins, caps payloads at 1 MiB, and limits concurrent sessions. Configure `PULSECRAFT_WS_ALLOWED_ORIGINS` for additional trusted frontend origins; missing Origin is denied unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is explicitly enabled.
+The live voice WebSocket validates browser origins against `APP_URL` and the explicit `PULSECRAFT_WS_ALLOWED_ORIGINS` list only; request `Host` headers are never trusted. It caps payloads at 1 MiB and limits concurrent sessions. Missing Origin is denied unless `PULSECRAFT_WS_ALLOW_NO_ORIGIN=true` is explicitly enabled.
 
 Optional local browser assistance is disabled by default. Set `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true`, install Chromium with `npx playwright install chromium`, and run PulseCraft on the same desktop machine. The creator signs in and completes the final post submission.
 
