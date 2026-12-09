@@ -59,3 +59,6 @@ jobs:
         env:
           GEMINI_API_KEY: ci-placeholder
           APP_URL: http://localhost:3000
+
+      - name: Container image build smoke test
+        run: docker build --platform linux/amd64 --build-arg GEMINI_API_KEY=ci-placeholder --build-arg APP_URL=http://localhost:3000 -t pulsecraft:ci .
