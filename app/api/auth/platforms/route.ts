@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
-import { timingSafeEqual } from 'node:crypto';
 import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
 import { sanitizePlatformAuths } from '@/lib/platform-policy';
@@ -202,11 +201,7 @@ export async function GET(req: NextRequest) {
 
 
 function authorized(req: NextRequest) {
-  const expected = process.env.PULSECRAFT_ADMIN_TOKEN;
-  const supplied = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-  if (!expected || !supplied) return false;
-  const left = Buffer.from(expected); const right = Buffer.from(supplied);
-  return left.length === right.length && timingSafeEqual(left, right);
+  return hasValidAdminToken(req.headers.get('authorization'));
 }
 
 export async function PUT(req: NextRequest) {
