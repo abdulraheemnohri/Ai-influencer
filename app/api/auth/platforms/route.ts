@@ -3,6 +3,7 @@ import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
 import { sanitizePlatformAuths } from '@/lib/platform-policy';
 import {
+  getEffectivePlatformAuths,
   getServerPlatformAuths,
   listSanitizedDirectConnectors,
   listSanitizedOAuthSessions,
@@ -191,7 +192,7 @@ export async function GET(req: NextRequest) {
       tokenBoundary: 'Server-only session store (zero tokens exposed to browser)',
     },
     platforms,
-    platformAuths: getServerPlatformAuths(),
+    platformAuths: getEffectivePlatformAuths(),
     aiProviderSecrets,
     apiEndpoints: BACKEND_API_CATALOG,
   });
@@ -210,7 +211,8 @@ export async function PUT(req: NextRequest) {
     if (!safe) {
       return NextResponse.json({ error: 'platformAuths must be an array.' }, { status: 400 });
     }
-    return NextResponse.json({ platformAuths: setServerPlatformAuths(safe) });
+    setServerPlatformAuths(safe);
+    return NextResponse.json({ platformAuths: getEffectivePlatformAuths() });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Unable to save platform policy settings.' },
