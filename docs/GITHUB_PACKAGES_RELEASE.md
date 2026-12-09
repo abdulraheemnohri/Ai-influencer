@@ -39,7 +39,7 @@ docker pull ghcr.io/abdulraheemnohri/pulsecraft:v0.2.0
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Set up `.env.local` from `.env.example` before starting Compose. Keep all provider credentials in that local environment file or your deployment secret manager. Never add secrets to the image, Git history, release assets, or workflow logs.
+Set up `.env.local` from `.env.example` before starting Compose. For remote Server Control Center access, set `PULSECRAFT_ADMIN_TOKEN` to a unique high-entropy value (for example, generate one with `openssl rand -hex 32`) and enter it in the UI's access-token field. Requests are checked server-side with constant-time comparison; the UI does not persist the token. Keep all provider credentials in that local environment file or your deployment secret manager. Never add secrets to the image, Git history, release assets, or workflow logs.
 
 ## Persistent data
 
