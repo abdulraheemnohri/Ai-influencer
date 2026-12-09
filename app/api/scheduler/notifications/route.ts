@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerProjectConfig, getServerQueue, updateServerQueuePost } from '@/lib/server-store';
 import { scheduledInstant } from '@/lib/scheduler-time';
+import { DEFAULT_PLATFORM_AUTHS, type ScheduledPost } from '@/lib/studio-types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,14 +15,32 @@ export async function POST(req: NextRequest) {
     const config = getServerProjectConfig();
     const now = Date.now();
     const queue = getServerQueue();
-    const due = queue.filter((post) => {
-      // Auto-reminders only surface posts already cleared through the existing Ready/approval gate.
-      if (post.status !== 'Ready') return false;
-      if (post.status === 'Published' || post.manualPublishState === 'confirmed' || post.manualPublishState === 'skipped') return false;
-      if (post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened') return false;
+    const dailyCounts = new Map<string, number>();
+    for (const existing of queue) {
+      if (existing.status === 'Published' || existing.manualPublishState === 'awaiting_creator' || existing.manualPublishState === 'opened') {
+        const key = `${existing.platform}:${existing.scheduledAt.slice(0, 10)}`;
+        dailyCounts.set(key, (dailyCounts.get(key) || 0) + 1);
+      }
+    }
+
+    const due: ScheduledPost[] = [];
+    for (const post of queue) {
+      // Only posts explicitly promoted to Ready can be auto-reminded.
+      if (post.status !== 'Ready') continue;
+      if (post.manualPublishState === 'confirmed' || post.manualPublishState === 'skipped' ||
+          post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened') continue;
+      const auth = DEFAULT_PLATFORM_AUTHS.find((item) => item.platform === post.platform);
+      if (!auth || auth.status === 'Revoked' || auth.allowWorkflowPublish === false ||
+          auth.approvalMode === 'Read-Only Monitor') continue;
       const instant = scheduledInstant(post.scheduledAt, config.timezone || 'UTC');
-      return Number.isFinite(instant) && instant <= now;
-    });
+      if (!Number.isFinite(instant) || instant > now) continue;
+      const dayKey = `${post.platform}:${post.scheduledAt.slice(0, 10)}`;
+      const used = dailyCounts.get(dayKey) || 0;
+      const cap = auth.dailyPostCap ?? 4;
+      if (config.enforceDailyCaps && used >= cap) continue;
+      due.push(post);
+      dailyCounts.set(dayKey, used + 1);
+    }
 
     const notifiedAt = new Date().toISOString();
     for (const post of due) {
