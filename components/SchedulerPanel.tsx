@@ -52,6 +52,8 @@ interface SchedulerPanelProps {
   brandVoice: string;
   initialIdea?: string;
   platformAuths?: PlatformAuthRecord[];
+  adminToken: string;
+  onAdminTokenChange: (value: string) => void;
   projectConfig?: ProjectControlConfig;
   onJumpToWorkspace?: () => void;
   onJumpToAuth?: () => void;
@@ -74,10 +76,13 @@ export default function SchedulerPanel({
   brandVoice,
   initialIdea,
   platformAuths,
+  adminToken,
+  onAdminTokenChange,
   projectConfig,
   onJumpToWorkspace,
   onJumpToAuth,
 }: SchedulerPanelProps) {
+  const adminAuthHeaders = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
   const [selectedPlatforms, setSelectedPlatforms] = useState<SocialPlatform[]>([
     'X',
     'Instagram',
@@ -142,7 +147,7 @@ export default function SchedulerPanel({
     let active = true;
     const checkDuePosts = async () => {
       try {
-        const response = await fetch('/api/scheduler/notifications', { method: 'POST', cache: 'no-store' });
+        const response = await fetch('/api/scheduler/notifications', { method: 'POST', cache: 'no-store', headers: adminAuthHeaders });
         const data = await response.json();
         if (!response.ok || !active) return;
         if (Array.isArray(data.posts)) updateScheduledPostsRef.current(data.posts);
@@ -161,7 +166,7 @@ export default function SchedulerPanel({
     };
     const checkBrowser = async () => {
       try {
-        const response = await fetch('/api/scheduler/browser', { cache: 'no-store' });
+        const response = await fetch('/api/scheduler/browser', { cache: 'no-store', headers: adminAuthHeaders });
         const data = await response.json();
         if (active) setBrowserStatus(data.status || 'unavailable');
       } catch {
@@ -199,7 +204,7 @@ export default function SchedulerPanel({
     try {
       await fetch('/api/scheduler/queue', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({ action: 'sync', posts: nextPosts }),
       });
     } catch {
@@ -249,7 +254,7 @@ export default function SchedulerPanel({
     try {
       const res = await fetch('/api/scheduler/optimize', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           posts: scheduledPosts,
           platformAuths,
@@ -337,7 +342,7 @@ export default function SchedulerPanel({
     try {
       const res = await fetch('/api/scheduler/publish', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           mode,
           postId: singlePostId,
@@ -387,7 +392,7 @@ export default function SchedulerPanel({
     try {
       const res = await fetch('/api/scheduler/manual', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({ postId, action }),
       });
       const data = await res.json();
@@ -401,7 +406,7 @@ export default function SchedulerPanel({
 
   const handleCloseAssistedBrowser = async () => {
     try {
-      const response = await fetch('/api/scheduler/browser', { method: 'DELETE' });
+      const response = await fetch('/api/scheduler/browser', { method: 'DELETE', headers: adminAuthHeaders });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to close assisted browser.');
       setBrowserStatus('ready');
@@ -416,7 +421,7 @@ export default function SchedulerPanel({
     try {
       const response = await fetch('/api/scheduler/browser', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({ platform: platformToOpen }),
       });
       const data = await response.json();
