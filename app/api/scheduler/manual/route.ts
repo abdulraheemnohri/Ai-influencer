@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasValidAdminToken } from '@/lib/admin-auth';
 import {
-  commitServerQueueAndLogs,
+  commitServerQueuePostPatchesAndLogs,
   getServerQueue,
 } from '@/lib/server-store';
+import { tryAcquirePublishLocks } from '@/lib/publish-lock';
 import type { PublishLogEntry } from '@/lib/studio-types';
 
 type ManualAction = 'opened' | 'confirm' | 'skip';
 
 export async function POST(req: NextRequest) {
+  let releasePublishLock: (() => void) | undefined;
   if (!hasValidAdminToken(req.headers.get('authorization'))) {
     return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   }
@@ -31,6 +33,12 @@ export async function POST(req: NextRequest) {
     if (post.status === 'Published' || post.manualPublishState === 'confirmed') {
       return NextResponse.json({ error: 'This post is already confirmed as published.' }, { status: 409 });
     }
+    const lease = tryAcquirePublishLocks([postId]);
+    if (!lease) {
+      return NextResponse.json({ error: 'This post is currently being dispatched. Wait for the dispatch result before confirming or skipping it.' }, { status: 409 });
+    }
+    releasePublishLock = lease.release;
+
     if (post.manualPublishState !== 'awaiting_creator' && post.manualPublishState !== 'opened') {
       return NextResponse.json({ error: 'Prepare this post for manual publishing before confirming it.' }, { status: 409 });
     }
@@ -43,9 +51,6 @@ export async function POST(req: NextRequest) {
           ? { manualPublishState: 'skipped' as const }
           : { manualPublishState: 'opened' as const };
 
-    const nextQueue = queue.map((item) =>
-      item.id === postId ? { ...item, ...patch, id: item.id } : item
-    );
     const logs: PublishLogEntry[] = action === 'opened'
       ? []
       : [{
@@ -60,7 +65,10 @@ export async function POST(req: NextRequest) {
             : 'Creator skipped this manual publishing draft.',
           timestamp: now,
         }];
-    const committed = commitServerQueueAndLogs(nextQueue, logs);
+    const committed = commitServerQueuePostPatchesAndLogs(
+      [{ id: postId, patch }],
+      logs,
+    );
     const posts = committed.queue;
 
     return NextResponse.json({
@@ -77,5 +85,7 @@ export async function POST(req: NextRequest) {
       { error: error instanceof Error ? error.message : 'Manual publishing action failed.' },
       { status: 400 }
     );
+  } finally {
+    releasePublishLock?.();
   }
 }
