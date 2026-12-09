@@ -26,7 +26,7 @@ nvm use 24.12.0
 ```bash
 # macOS / Linux
 curl -fsSL https://fnm.vercel.app/install | bash
-fnm install 24 && fnm use 24
+fnm install 24.12.0 && fnm use 24.12.0
 
 # Windows (PowerShell)
 winget install Schniz.fnm
