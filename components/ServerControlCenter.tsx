@@ -77,10 +77,13 @@ export default function ServerControlCenter() {
   }, [adminToken]);
 
   useEffect(() => {
+    const savedToken = window.sessionStorage.getItem('pulsecraft-admin-token') || '';
+    if (savedToken) setAdminToken(savedToken);
     let cancelled = false;
     void (async () => {
       try {
-        const response = await fetch('/api/server/control', { cache: 'no-store' });
+        const token = window.sessionStorage.getItem('pulsecraft-admin-token') || '';
+        const response = await fetch('/api/server/control', { cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : undefined });
         const data = await response.json() as ServerSnapshot & { error?: string };
         if (!response.ok) throw new Error(data.error || 'Unable to read server configuration.');
         if (!cancelled) {
@@ -150,7 +153,7 @@ export default function ServerControlCenter() {
       <section className={panel}>
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Server admin access token <span className="font-normal text-rose-500">(required)</span></label>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <input type="password" autoComplete="off" value={adminToken} onChange={(event) => setAdminToken(event.target.value)} placeholder="Enter PULSECRAFT_ADMIN_TOKEN for remote control" className={field + ' min-w-0 flex-1'} />
+          <input type="password" autoComplete="off" value={adminToken} onChange={(event) => { const value = event.target.value; setAdminToken(value); if (value) window.sessionStorage.setItem('pulsecraft-admin-token', value); else window.sessionStorage.removeItem('pulsecraft-admin-token'); }} placeholder="Enter PULSECRAFT_ADMIN_TOKEN for remote control" className={field + ' min-w-0 flex-1'} />
           <button type="button" onClick={() => void load()} disabled={loading} className="min-h-10 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Connect / Refresh</button>
         </div>
         <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Token stays in this component&apos;s memory only; it is not written to localStorage or returned by the server. Generate it on the host with `openssl rand -hex 32`.</p>
