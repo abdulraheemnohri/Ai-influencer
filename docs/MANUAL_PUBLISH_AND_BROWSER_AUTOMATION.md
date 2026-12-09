@@ -153,11 +153,11 @@ The publishing and due-reminder endpoints now read the queue and platform policy
 
 ## Background due-reminder worker
 
-The custom self-hosted Node.js runtime (`server.ts`) now starts a server-side reminder worker on boot. It checks every 30 seconds and:
+The custom self-hosted Node.js runtime (`server.ts`) supports a server-side reminder worker when `PULSECRAFT_SCHEDULER_WORKER_ENABLED=true` is explicitly configured on exactly one instance. Once enabled it checks every 30 seconds and:
 
 - processes only posts already marked `Ready`;
 - respects scheduler and due-reminder switches, platform revocation/read-only policy, and configured daily caps;
 - marks eligible posts `awaiting_creator`, persists the queue, and writes an audit entry;
 - never submits a post to a social platform or marks it Published automatically.
 
-The worker is process-local and requires the long-running `server.ts` process. It is not a durable distributed job queue and does not run in serverless deployments or while the host is stopped. The Scheduler UI continues to poll for state changes and display desktop notifications when open and permission is granted. For multi-instance hosting, use a shared database plus a durable queue/leader-lock implementation before enabling the worker on more than one replica.
+The worker is process-local and requires the long-running `server.ts` process. Leave the flag false on additional replicas. It is not a durable distributed job queue and does not run in serverless deployments or while the host is stopped. The Scheduler UI continues to poll for state changes and display desktop notifications when open and permission is granted. For multi-instance hosting, use a shared database plus a durable queue and a leader-lock implementation before enabling the worker on more than one replica.
