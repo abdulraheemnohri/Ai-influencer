@@ -122,3 +122,12 @@ The live endpoint accepts browser connections only from the configured `APP_URL`
 ### Background scheduler worker
 
 The custom Node.js server starts a 30-second process-local worker. It only promotes due `Ready` posts to `awaiting_creator`, honors workspace timezone, server enablement, platform authorization, and daily posting caps, and persists queue state plus audit rows in one write. It never performs final platform submission or marks posts Published. The worker is disabled by default and requires `PULSECRAFT_SCHEDULER_WORKER_ENABLED=true` on exactly one long-running Node.js instance. Leave it false on replicas; multi-instance hosting requires shared transactional storage and leader coordination before enabling distributed scheduling.
+
+
+### Custom webhook destination security and receipt contract
+
+Public webhook URLs must use HTTPS on port 443 and resolve only to public IP addresses. PulseCraft rejects localhost, private, loopback, link-local, carrier-NAT, multicast, reserved, and documentation addresses. DNS is revalidated at dispatch and the HTTP request is pinned to the resolved address; redirects are not followed. Requests time out after 10 seconds and are limited to 1 MiB.
+
+A generic HTTP 2xx means only that the webhook accepted a request. To mark a post as Published, the receiver must return an `application/json` response with `{"published":true,"platformPostId":"..."}`. If this receipt is absent or the network result is uncertain, PulseCraft moves the post to creator confirmation and will not blindly retry it. This prevents an accepted-but-unconfirmed webhook from being reported as published or duplicated.
+
+For a trusted local/LAN receiver such as a self-hosted n8n instance, explicitly set `PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` in the server environment. This permits private addresses, HTTP, and non-standard ports; only enable it when the webhook destination is under your control.
