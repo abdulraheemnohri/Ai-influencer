@@ -64,7 +64,7 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 | `/api/ai/trends` | `POST` | Real-time platform trend tracking with velocity & sponsor safety checks |
 | `/api/ai/match` | `POST` | Brand & sponsor matching analysis |
 | `/api/ai/deep-research` | `POST` | Multi-step deep creator market research |
-| `/api/ai/providers` | `GET` | Lists Gemini Free/Pro + OpenAI/Anthropic/Groq/OpenRouter/Mistral availability (`configured: boolean`) |
+| `/api/ai/providers` | `GET` | Lists Gemini Free/Pro + OpenAI/Anthropic/Groq/OpenRouter/Mistral/Ollama availability (`configured: boolean`) |
 | `/api/workflows/execute` | `POST` | Executes automated trigger → Decision 1 gate → AI provider → Auth gate pipeline |
 
 ---
