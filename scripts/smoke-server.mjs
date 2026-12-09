@@ -30,6 +30,7 @@ const env = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || 'ci-placeholder',
   PULSECRAFT_ADMIN_TOKEN: 'pulsecraft-smoke-admin-token',
   PULSECRAFT_DATA_FILE: dataFile,
+  PULSECRAFT_SCHEDULER_WORKER_ENABLED: 'true',
 };
 
 const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
