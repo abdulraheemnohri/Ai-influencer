@@ -3,6 +3,7 @@ import { parse } from 'node:url';
 import next from 'next';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { startSchedulerWorker } from './lib/scheduler-worker';
+import { isAllowedWebSocketOrigin } from './lib/ws-security';
 import {
   GoogleGenAI,
   Modality,
@@ -29,6 +30,33 @@ const liveAi = new GoogleGenAI({
 });
 
 const ALLOWED_VOICES = new Set(['Zephyr', 'Puck', 'Kore', 'Fenrir', 'Charon']);
+const ALLOWED_PLATFORMS = new Set(['Instagram', 'TikTok', 'YouTube', 'X', 'LinkedIn', 'Facebook', 'Threads', 'Pinterest', 'Snapchat', 'Reddit', 'All Social Platforms']);
+const LIVE_MAX_PAYLOAD_BYTES = 1024 * 1024;
+
+function getAllowedWebSocketOrigins(req: http.IncomingMessage): string[] {
+  const origins: string[] = [];
+  if (process.env.APP_URL) origins.push(process.env.APP_URL);
+  const extra = (process.env.PULSECRAFT_WS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  origins.push(...extra);
+
+  const forwardedProto = typeof req.headers['x-forwarded-proto'] === 'string'
+    ? req.headers['x-forwarded-proto'].split(',')[0].trim()
+    : '';
+  const isTls = Boolean((req.socket as typeof req.socket & { encrypted?: boolean }).encrypted);
+  const protocol = forwardedProto === 'https' || isTls ? 'https' : 'http';
+  if (req.headers.host) origins.push(`${protocol}://${req.headers.host}`);
+  return origins;
+}
+
+function getLiveConnectionLimit(): number {
+  const configured = Number(process.env.PULSECRAFT_WS_MAX_CONNECTIONS || 4);
+  return Number.isFinite(configured)
+    ? Math.max(1, Math.min(32, Math.floor(configured)))
+    : 4;
+}
 
 function resolveThinkingLevel(level: string | null): ThinkingLevel | undefined {
   if (level === 'LOW') return ThinkingLevel.LOW;
@@ -43,16 +71,36 @@ app.prepare().then(() => {
     handle(req, res, parsedUrl);
   });
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: LIVE_MAX_PAYLOAD_BYTES });
 
   server.on('upgrade', (req, socket, head) => {
     const parsedUrl = parse(req.url || '/', true);
-    if (parsedUrl.pathname === '/ws/live') {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        wss.emit('connection', ws, req);
-      });
+    if (parsedUrl.pathname !== '/ws/live') {
+      socket.destroy();
+      return;
     }
-    // Leave other upgrade paths (if any) untouched
+
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const allowed = isAllowedWebSocketOrigin(
+      origin,
+      getAllowedWebSocketOrigins(req),
+      process.env.PULSECRAFT_WS_ALLOW_NO_ORIGIN === 'true',
+    );
+    if (!allowed) {
+      socket.write('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');
+      socket.destroy();
+      return;
+    }
+
+    if (wss.clients.size >= getLiveConnectionLimit()) {
+      socket.write('HTTP/1.1 503 Service Unavailable\\r\\nConnection: close\\r\\n\\r\\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
   });
 
   wss.on('connection', async (clientWs: WebSocket, req) => {
@@ -62,10 +110,12 @@ app.prepare().then(() => {
       typeof parsedUrl.query.voice === 'string' && ALLOWED_VOICES.has(parsedUrl.query.voice)
         ? parsedUrl.query.voice
         : 'Zephyr';
-    const platform =
-      typeof parsedUrl.query.platform === 'string' && parsedUrl.query.platform.trim()
-        ? parsedUrl.query.platform.trim().slice(0, 40)
-        : 'All Social Platforms';
+    const requestedPlatform = typeof parsedUrl.query.platform === 'string'
+      ? parsedUrl.query.platform.trim()
+      : '';
+    const platform = ALLOWED_PLATFORMS.has(requestedPlatform)
+      ? requestedPlatform
+      : 'All Social Platforms';
     const thinkingLevel =
       typeof parsedUrl.query.thinking === 'string'
         ? resolveThinkingLevel(parsedUrl.query.thinking)
@@ -188,22 +238,24 @@ app.prepare().then(() => {
       if (!session || isClosed) return;
       try {
         const msg = JSON.parse(raw.toString()) as {
-          audio?: string;
-          video?: string;
-          text?: string;
+          audio?: unknown;
+          video?: unknown;
+          text?: unknown;
         };
-        if (msg.audio) {
+        if (typeof msg.audio === 'string' && msg.audio.length > 0 && msg.audio.length <= 900_000) {
           session.sendRealtimeInput({
             audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
           });
-        } else if (msg.video) {
+        } else if (typeof msg.video === 'string' && msg.video.length > 0 && msg.video.length <= 900_000) {
           session.sendRealtimeInput({
             video: { data: msg.video, mimeType: 'image/jpeg' },
           });
-        } else if (msg.text && mode === 'voice') {
+        } else if (typeof msg.text === 'string' && msg.text.trim() && msg.text.length <= 10_000 && mode === 'voice') {
           session.sendRealtimeInput({
             text: msg.text,
           });
+        } else {
+          sendSafe({ error: 'Unsupported or oversized live message. Audio/video must be <= 900 KB and text <= 10,000 characters.' });
         }
       } catch (err) {
         sendSafe({
