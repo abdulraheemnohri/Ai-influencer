@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { ProjectControlConfig, PublishLogEntry, ScheduledPost } from '@/lib/studio-types';
 
 export interface PersistedSchedulerState {
@@ -24,7 +25,7 @@ export function readPersistedSchedulerState(): PersistedSchedulerState | null {
 export function writePersistedSchedulerState(state: PersistedSchedulerState): void {
   const directory = dirname(dataFile);
   mkdirSync(directory, { recursive: true });
-  const temporaryFile = `${dataFile}.tmp`;
+  const temporaryFile = `${dataFile}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(temporaryFile, JSON.stringify(state, null, 2), { encoding: 'utf8', mode: 0o600 });
   try { chmodSync(temporaryFile, 0o600); } catch { /* Windows ACLs are managed by the OS. */ }
   renameSync(temporaryFile, dataFile);
