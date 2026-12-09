@@ -371,6 +371,11 @@ export default function SchedulerPanel({
     }
   };
 
+  const getManualPostText = (post: ScheduledPost) => {
+    const mainText = post.threadParts?.length ? post.threadParts.join('\n\n') : post.content;
+    return `${mainText}${post.hashtags?.length ? `\n\n${post.hashtags.join(' ')}` : ''}`;
+  };
+
   const handleManualAction = async (
     postId: string,
     action: 'opened' | 'confirm' | 'skip'
@@ -1887,9 +1892,10 @@ export default function SchedulerPanel({
                     </div>
                     <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">Awaiting confirmation</span>
                   </div>
-                  <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">{post.content}{post.hashtags?.length ? `\n\n${post.hashtags.join(' ')}` : ''}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Media requirement: {post.mediaSpec || 'No media requirement specified'}</p>
+                  <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">{getManualPostText(post)}</p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => handleCopyText(`manual-${post.id}`, `${post.content}${post.hashtags?.length ? `\n\n${post.hashtags.join(' ')}` : ''}`)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+                    <button type="button" onClick={() => handleCopyText(`manual-${post.id}`, getManualPostText(post))} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
                       {copiedKey === `manual-${post.id}` ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                       {copiedKey === `manual-${post.id}` ? 'Copied' : 'Copy Full Post'}
                     </button>
