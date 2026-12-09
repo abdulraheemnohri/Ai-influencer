@@ -13,4 +13,6 @@ test('LinkedIn API version accepts only six-digit year/month values', () => {
   assert.equal(resolveLinkedInApiVersion(' 202609 '), '202609');
   assert.equal(resolveLinkedInApiVersion('2026-11'), '202611');
   assert.equal(resolveLinkedInApiVersion('v202611'), '202611');
+  assert.equal(resolveLinkedInApiVersion('202613'), '202611');
+  assert.equal(resolveLinkedInApiVersion('202600'), '202611');
 });
