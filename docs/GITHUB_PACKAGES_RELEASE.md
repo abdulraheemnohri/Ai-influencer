@@ -6,9 +6,9 @@ PulseCraft is distributed as a multi-architecture OCI container image through Gi
 
 ## Release process
 
-1. Merge a verified feature branch into `main` through the repository's normal review process.
-2. Confirm CI is green on the exact commit.
-3. Create and push a semantic version tag, for example:
+1. Merge a verified feature branch into `main` through the repository's normal review process. The main-branch push automatically publishes `latest` and a commit-SHA image after tests/build pass.
+2. Confirm the GHCR workflow completes successfully.
+3. For a named semantic release, create and push a version tag, for example:
 
    ```bash
    git checkout main
@@ -18,7 +18,7 @@ PulseCraft is distributed as a multi-architecture OCI container image through Gi
    ```
 
 4. The `Publish PulseCraft to GitHub Container Registry` workflow runs tests, TypeScript, production build, and builds `linux/amd64` + `linux/arm64` images.
-5. The workflow pushes the version tag and `latest` to GHCR (manual workflow dispatches publish a SHA-tagged build), with provenance and SBOM attestations.
+5. Main pushes publish `latest` and a SHA tag; version tags publish the semantic version, `latest`, and a SHA tag. Manual workflow dispatches publish a SHA-tagged build. All images include provenance and SBOM attestations.
 
 The workflow uses the repository-scoped `GITHUB_TOKEN` and `packages: write`; no personal access token is required for the release workflow. The first published package may default to private visibility. Review package visibility in GitHub Packages before sharing it publicly.
 
