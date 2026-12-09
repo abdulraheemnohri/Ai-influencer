@@ -394,11 +394,13 @@ export default function SchedulerPanel({
     action: 'opened' | 'confirm' | 'skip'
   ) => {
     try {
-      const res = await fetch('/api/scheduler/manual', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
-        body: JSON.stringify({ postId, action }),
-      });
+      const res = await fetch(
+        `/api/scheduler/manual-drafts/${encodeURIComponent(postId)}/${action}`,
+        {
+          method: 'POST',
+          headers: adminAuthHeaders,
+        },
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Manual publishing action failed.');
       if (Array.isArray(data.posts)) onUpdateScheduledPosts(data.posts);
