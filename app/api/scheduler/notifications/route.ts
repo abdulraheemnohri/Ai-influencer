@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerPlatformAuths, getServerProjectConfig, getServerQueue, updateServerQueuePost } from '@/lib/server-store';
+import { getServerControlConfig, getServerPlatformAuths, getServerProjectConfig, getServerQueue, updateServerQueuePost } from '@/lib/server-store';
 import { scheduledInstant } from '@/lib/scheduler-time';
 import type { ScheduledPost } from '@/lib/studio-types';
 
@@ -12,6 +12,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   }
   try {
+    const serverControl = getServerControlConfig();
+    if (!serverControl.schedulerEnabled || !serverControl.dueRemindersEnabled) {
+      return NextResponse.json({ dueCount: 0, duePosts: [], posts: getServerQueue(), disabled: true, reason: 'Scheduler or due reminders are disabled in Server Control Center.' });
+    }
     const config = getServerProjectConfig();
     const now = Date.now();
     const platformAuths = getServerPlatformAuths();
