@@ -1,0 +1,233 @@
+import { lookup as dnsLookup } from 'node:dns/promises';
+import type { LookupAddress, LookupFunction } from 'node:dns';
+import { request as httpRequest } from 'node:http';
+import type { IncomingMessage, RequestOptions } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { BlockList, isIP } from 'node:net';
+
+const blockedIpv4 = new BlockList();
+for (const [subnet, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+] as const) {
+  blockedIpv4.addSubnet(subnet, prefix, 'ipv4');
+}
+
+const globalIpv6 = new BlockList();
+globalIpv6.addSubnet('2000::', 3, 'ipv6');
+
+const blockedIpv6 = new BlockList();
+for (const [subnet, prefix] of [
+  ['::', 128],
+  ['::1', 128],
+  ['::ffff:0:0', 96],
+  ['64:ff9b::', 96],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['ff00::', 8],
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+] as const) {
+  blockedIpv6.addSubnet(subnet, prefix, 'ipv6');
+}
+
+const DEFAULT_RESPONSE_LIMIT = 64 * 1024;
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+export interface WebhookHttpResult {
+  status: number;
+  body: string;
+  ok: boolean;
+}
+
+function normalizeHostname(url: URL): string {
+  return url.hostname.replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '').toLowerCase();
+}
+
+export function isAllowedWebhookAddress(
+  address: string,
+  allowPrivateNetwork = false,
+): boolean {
+  if (allowPrivateNetwork) return isIP(address) !== 0;
+  const family = isIP(address);
+  if (family === 4) return !blockedIpv4.check(address, 'ipv4');
+  if (family === 6) {
+    return globalIpv6.check(address, 'ipv6') &&
+      !blockedIpv6.check(address, 'ipv6');
+  }
+  return false;
+}
+
+export function parseWebhookUrl(
+  raw: string,
+  allowPrivateNetwork = process.env.PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK === 'true',
+): URL {
+  if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 2048) {
+    throw new Error('Webhook URL must be a non-empty URL up to 2048 characters.');
+  }
+
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new Error('Webhook URL is not a valid absolute URL.');
+  }
+
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('Webhook URL must use HTTPS.');
+  }
+  if (url.username || url.password || url.hash) {
+    throw new Error('Webhook URLs must not contain credentials or fragments.');
+  }
+
+  if (!allowPrivateNetwork) {
+    if (url.protocol !== 'https:') {
+      throw new Error('Public webhook endpoints must use HTTPS. Private HTTP targets require PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK=true.');
+    }
+    if (url.port && url.port !== '443') {
+      throw new Error('Public webhook endpoints must use HTTPS port 443. Custom ports require the private-network opt-in.');
+    }
+  }
+
+  const host = normalizeHostname(url);
+  if (!host || host === 'localhost' || host.endsWith('.localhost') ||
+      host.endsWith('.local') || host.endsWith('.internal') ||
+      host.endsWith('.lan') || host.endsWith('.test') ||
+      host.endsWith('.invalid') || host.endsWith('.example')) {
+    if (!allowPrivateNetwork) {
+      throw new Error('Local and reserved hostnames are blocked for webhooks by default.');
+    }
+  }
+
+  if (isIP(host) && !isAllowedWebhookAddress(host, allowPrivateNetwork)) {
+    throw new Error('Private, loopback, link-local, or reserved IP addresses are blocked for webhooks.');
+  }
+
+  return url;
+}
+
+interface ResolvedWebhookTarget {
+  url: URL;
+  hostname: string;
+  address: string;
+  family: 4 | 6;
+}
+
+async function resolveWebhookTarget(rawUrl: string): Promise<ResolvedWebhookTarget> {
+  const allowPrivateNetwork = process.env.PULSECRAFT_WEBHOOK_ALLOW_PRIVATE_NETWORK === 'true';
+  const url = parseWebhookUrl(rawUrl, allowPrivateNetwork);
+  const hostname = normalizeHostname(url);
+
+  const records = isIP(hostname)
+    ? [{ address: hostname, family: isIP(hostname) }]
+    : await dnsLookup(hostname, { all: true, verbatim: true });
+
+  if (!records.length) {
+    throw new Error('Webhook hostname did not resolve to an IP address.');
+  }
+  if (records.some((record) => !isAllowedWebhookAddress(record.address, allowPrivateNetwork))) {
+    throw new Error('Webhook hostname resolves to a private, loopback, link-local, or reserved address and was blocked.');
+  }
+
+  const selected = records[0];
+  return {
+    url,
+    hostname,
+    address: selected.address,
+    family: selected.family as 4 | 6,
+  };
+}
+
+/**
+ * Send one JSON webhook request to a DNS-validated, pinned destination.
+ * Redirects are never followed, preventing a public endpoint from redirecting
+ * the server to an internal address after validation.
+ */
+export async function postWebhookJson(
+  rawUrl: string,
+  payload: unknown,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  responseLimit = DEFAULT_RESPONSE_LIMIT,
+): Promise<WebhookHttpResult> {
+  const target = await resolveWebhookTarget(rawUrl);
+  const serialized = JSON.stringify(payload);
+  if (Buffer.byteLength(serialized, 'utf8') > 1024 * 1024) {
+    throw new Error('Webhook request payload exceeds the 1 MiB safety limit.');
+  }
+
+  const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
+    const record: LookupAddress = {
+      address: target.address,
+      family: target.family,
+    };
+    if (typeof options === 'object' && options !== null && options.all) {
+      callback(null, [record]);
+    } else {
+      callback(null, target.address, target.family);
+    }
+  };
+
+  const requestOptions: RequestOptions = {
+    protocol: target.url.protocol,
+    hostname: target.hostname,
+    port: target.url.port ? Number(target.url.port) : undefined,
+    method: 'POST',
+    path: `${target.url.pathname}${target.url.search}`,
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(serialized, 'utf8'),
+      Accept: 'application/json, text/plain, */*',
+      Host: target.url.host,
+    },
+    lookup: pinnedLookup,
+    ...(target.family === 4 || target.family === 6 ? {} : {}),
+  };
+
+  return await new Promise<WebhookHttpResult>((resolve, reject) => {
+    const onResponse = (response: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      let received = 0;
+      response.on('data', (chunk: Buffer | string) => {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (received < responseLimit) {
+          const keep = buffer.subarray(0, Math.max(0, responseLimit - received));
+          if (keep.length) chunks.push(keep);
+        }
+        received += buffer.length;
+      });
+      response.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const status = response.statusCode || 0;
+        resolve({ status, body, ok: status >= 200 && status < 300 });
+      });
+      response.on('error', reject);
+    };
+
+    const req = target.url.protocol === 'https:'
+      ? httpsRequest({
+          ...requestOptions,
+          servername: isIP(target.hostname) ? undefined : target.hostname,
+        }, onResponse)
+      : httpRequest(requestOptions, onResponse);
+
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error('Webhook request timed out.'));
+    });
+    req.on('error', reject);
+    req.end(serialized);
+  });
+}
