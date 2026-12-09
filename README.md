@@ -123,3 +123,6 @@ Live voice and transcription sessions require a server admin token. The Voice & 
 
 
 Webhook result handling is intentionally conservative: HTTP 3xx/4xx responses are recorded as rejected/failed and remain retryable without consuming daily quota. HTTP 5xx responses and 2xx responses without the explicit publication receipt remain in creator verification and are excluded from automatic retry because the receiver may have completed the external side effect. Requests have a 10-second absolute wall-clock deadline and a 64 KiB response limit; exceeding either aborts the request/socket.
+
+
+**Publishing capability transparency:** Platform cards show whether a verified automated text adapter exists. X, LinkedIn, and Threads have direct text adapters; the other seven platforms use creator-assisted publishing until their platform-specific media or submission adapters are implemented. A live-dispatch request for an unsupported platform is routed into the manual Publishing Center, not reported as Published.
