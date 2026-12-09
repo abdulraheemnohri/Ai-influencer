@@ -192,3 +192,76 @@ export async function GET(req: NextRequest) {
     apiEndpoints: BACKEND_API_CATALOG,
   });
 }
+
+
+export async function PUT(req: NextRequest) {
+  const origin = req.headers.get('origin');
+  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
+
+  try {
+    const body = (await req.json()) as { platformAuths?: unknown };
+    if (!Array.isArray(body.platformAuths)) {
+      return NextResponse.json({ error: 'platformAuths must be an array.' }, { status: 400 });
+    }
+
+    const current = getServerPlatformAuths();
+    const incoming = new Map(
+      body.platformAuths
+        .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+        .map((item) => [String(item.platform), item])
+    );
+
+    const safe = current.map((existing) => {
+      const raw = incoming.get(existing.platform);
+      if (!raw) return existing;
+      const approvalMode =
+        raw.approvalMode === 'Require Approval' ||
+        raw.approvalMode === 'Auto-Queue' ||
+        raw.approvalMode === 'Read-Only Monitor'
+          ? raw.approvalMode
+          : existing.approvalMode;
+      const requestedStatus = raw.status;
+      // "Connected" states are only set by verified server-side connector flows.
+      const status =
+        requestedStatus === 'Revoked' ||
+        requestedStatus === 'Needs App Keys' ||
+        requestedStatus === 'Delegated Workspace'
+          ? requestedStatus
+          : existing.status;
+      const cap = (value: unknown, fallback: number | undefined) =>
+        typeof value === 'number' && Number.isFinite(value)
+          ? Math.max(0, Math.min(1000, Math.floor(value)))
+          : fallback;
+      const stringList = (value: unknown, fallback: string[]) =>
+        Array.isArray(value)
+          ? value.filter((entry): entry is string => typeof entry === 'string').slice(0, 40).map((entry) => entry.slice(0, 120))
+          : fallback;
+
+      return {
+        ...existing,
+        status,
+        approvalMode,
+        accountHandle: typeof raw.accountHandle === 'string' ? raw.accountHandle.trim().slice(0, 80) : existing.accountHandle,
+        roleOwner: typeof raw.roleOwner === 'string' ? raw.roleOwner.trim().slice(0, 80) : existing.roleOwner,
+        scopes: stringList(raw.scopes, existing.scopes),
+        availableScopes: stringList(raw.availableScopes, existing.availableScopes || []),
+        dailyPostCap: cap(raw.dailyPostCap, existing.dailyPostCap),
+        hourlyReplyCap: cap(raw.hourlyReplyCap, existing.hourlyReplyCap),
+        allowWorkflowPublish: typeof raw.allowWorkflowPublish === 'boolean' ? raw.allowWorkflowPublish : existing.allowWorkflowPublish,
+        allowEngagementReplies: typeof raw.allowEngagementReplies === 'boolean' ? raw.allowEngagementReplies : existing.allowEngagementReplies,
+        // Never accept webhook URLs or connector credentials from this settings payload.
+        webhookUrl: undefined,
+        connectorMode: undefined,
+      };
+    });
+
+    return NextResponse.json({ platformAuths: setServerPlatformAuths(safe) });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Unable to save platform policy settings.' },
+      { status: 400 }
+    );
+  }
+}
