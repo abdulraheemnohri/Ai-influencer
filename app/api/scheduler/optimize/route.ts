@@ -47,8 +47,6 @@ export async function POST(req: NextRequest) {
     }
     const projectConfig = getServerProjectConfig();
     const body = (await req.json()) as {
-      posts?: ScheduledPost[];
-      platformAuths?: PlatformAuthRecord[];
       timezone?: string;
       cadence?: SchedulerCadence;
       startDate?: string;
