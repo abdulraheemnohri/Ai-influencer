@@ -31,3 +31,28 @@ test('server control config clamps numeric limits and rejects malformed values',
 test('server control config preserves current settings for invalid payloads', () => {
   assert.deepEqual(sanitizeServerControlConfig(null, DEFAULT_SERVER_CONTROL_CONFIG), DEFAULT_SERVER_CONTROL_CONFIG);
 });
+
+import { hasValidAdminToken } from '../lib/admin-auth';
+
+test('admin bearer token validation rejects missing and wrong tokens', () => {
+  const previous = process.env.PULSECRAFT_ADMIN_TOKEN;
+  process.env.PULSECRAFT_ADMIN_TOKEN = 'test-secret-32-bytes-or-more';
+  try {
+    assert.equal(hasValidAdminToken(null), false);
+    assert.equal(hasValidAdminToken('Bearer incorrect'), false);
+    assert.equal(hasValidAdminToken('Bearer test-secret-32-bytes-or-more'), true);
+    assert.equal(hasValidAdminToken('test-secret-32-bytes-or-more'), true);
+  } finally {
+    if (previous === undefined) delete process.env.PULSECRAFT_ADMIN_TOKEN;
+    else process.env.PULSECRAFT_ADMIN_TOKEN = previous;
+  }
+});
+
+test('admin token validation fails closed when no server token is configured', () => {
+  const previous = process.env.PULSECRAFT_ADMIN_TOKEN;
+  delete process.env.PULSECRAFT_ADMIN_TOKEN;
+  try { assert.equal(hasValidAdminToken('Bearer anything'), false); }
+  finally {
+    if (previous !== undefined) process.env.PULSECRAFT_ADMIN_TOKEN = previous;
+  }
+});
