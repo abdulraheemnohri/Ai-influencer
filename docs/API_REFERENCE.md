@@ -75,7 +75,8 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 
 | Endpoint | Method | Purpose |
 | :--- | :--- | :--- |
-| `/api/auth/platforms` | `GET` | Returns OAuth callback URIs, server credential readiness flags, and portal links |
+| `/api/auth/platforms` | `GET` | Returns OAuth callback URIs, server credential readiness flags, portal links, and persisted workspace platform policy |
+| `/api/auth/platforms` | `PUT` | Saves validated workspace publishing policy; connected states and connector credentials remain server-owned |
 | `/api/auth/platforms` | `POST` | Initiates PKCE OAuth 2.0 authorization URL generation or disconnects a platform |
 | `/api/auth/platforms/callback` | `GET` | Handles OAuth 2.0 callback state verification and code exchange |
 | `/api/auth/platforms/verify` | `POST` | Verifies active platform tokens, scopes, and rate-cap health |
@@ -96,3 +97,8 @@ Checks policy-cleared `Ready` posts against the configured workspace timezone, m
 
 ### `GET | POST | DELETE /api/scheduler/browser`
 Returns the local browser feature status, opens a platform page in the persistent Playwright profile, or closes the browser session. Requires `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true` for launch. Mutating browser actions are restricted to same-origin localhost requests. It does not fill or submit posts; creator action remains required.
+
+
+### Server-owned publishing policy
+
+The scheduler and publisher read platform authorization policy from the server-side state store. The browser cannot override queue contents, connection status, daily caps, or connector URLs by including them in a publish request. PUT /api/auth/platforms accepts editable policy fields only; connected states are set by connector flows, and webhook URLs/tokens are excluded from the policy persistence file. These settings are stored alongside queue state in the local JSON file.
