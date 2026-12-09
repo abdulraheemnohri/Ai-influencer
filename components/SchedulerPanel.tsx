@@ -52,6 +52,8 @@ interface SchedulerPanelProps {
   brandVoice: string;
   initialIdea?: string;
   platformAuths?: PlatformAuthRecord[];
+  adminToken: string;
+  onAdminTokenChange: (value: string) => void;
   projectConfig?: ProjectControlConfig;
   onJumpToWorkspace?: () => void;
   onJumpToAuth?: () => void;
@@ -74,10 +76,17 @@ export default function SchedulerPanel({
   brandVoice,
   initialIdea,
   platformAuths,
+  adminToken,
+  onAdminTokenChange,
   projectConfig,
   onJumpToWorkspace,
   onJumpToAuth,
 }: SchedulerPanelProps) {
+  const adminAuthHeaders = useMemo<Record<string, string>>(() => {
+    const headers: Record<string, string> = {};
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+    return headers;
+  }, [adminToken]);
   const [selectedPlatforms, setSelectedPlatforms] = useState<SocialPlatform[]>([
     'X',
     'Instagram',
@@ -135,14 +144,14 @@ export default function SchedulerPanel({
 
   useEffect(() => {
     updateScheduledPostsRef.current = onUpdateScheduledPosts;
-  }, [onUpdateScheduledPosts]);
+  }, [onUpdateScheduledPosts, adminAuthHeaders]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let active = true;
     const checkDuePosts = async () => {
       try {
-        const response = await fetch('/api/scheduler/notifications', { method: 'POST', cache: 'no-store' });
+        const response = await fetch('/api/scheduler/notifications', { method: 'POST', cache: 'no-store', headers: adminAuthHeaders });
         const data = await response.json();
         if (!response.ok || !active) return;
         if (Array.isArray(data.posts)) updateScheduledPostsRef.current(data.posts);
@@ -161,7 +170,7 @@ export default function SchedulerPanel({
     };
     const checkBrowser = async () => {
       try {
-        const response = await fetch('/api/scheduler/browser', { cache: 'no-store' });
+        const response = await fetch('/api/scheduler/browser', { cache: 'no-store', headers: adminAuthHeaders });
         const data = await response.json();
         if (active) setBrowserStatus(data.status || 'unavailable');
       } catch {
@@ -175,7 +184,7 @@ export default function SchedulerPanel({
       active = false;
       window.clearInterval(interval);
     };
-  }, [onUpdateScheduledPosts]);
+  }, [onUpdateScheduledPosts, adminAuthHeaders]);
 
   const requestNotificationPermission = async () => {
     if (!('Notification' in window)) {
@@ -199,7 +208,7 @@ export default function SchedulerPanel({
     try {
       await fetch('/api/scheduler/queue', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({ action: 'sync', posts: nextPosts }),
       });
     } catch {
@@ -249,7 +258,7 @@ export default function SchedulerPanel({
     try {
       const res = await fetch('/api/scheduler/optimize', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           posts: scheduledPosts,
           platformAuths,
@@ -337,7 +346,7 @@ export default function SchedulerPanel({
     try {
       const res = await fetch('/api/scheduler/publish', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           mode,
           postId: singlePostId,
@@ -387,7 +396,7 @@ export default function SchedulerPanel({
     try {
       const res = await fetch('/api/scheduler/manual', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({ postId, action }),
       });
       const data = await res.json();
@@ -401,7 +410,7 @@ export default function SchedulerPanel({
 
   const handleCloseAssistedBrowser = async () => {
     try {
-      const response = await fetch('/api/scheduler/browser', { method: 'DELETE' });
+      const response = await fetch('/api/scheduler/browser', { method: 'DELETE', headers: adminAuthHeaders });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Unable to close assisted browser.');
       setBrowserStatus('ready');
@@ -416,7 +425,7 @@ export default function SchedulerPanel({
     try {
       const response = await fetch('/api/scheduler/browser', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({ platform: platformToOpen }),
       });
       const data = await response.json();
@@ -735,6 +744,11 @@ export default function SchedulerPanel({
 
   return (
     <div className="space-y-6 sm:space-y-8">
+      <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D1424]">
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Server admin token <span className="font-normal text-slate-500">(required for server queue, scheduling and publishing)</span></label>
+        <input type="password" autoComplete="off" value={adminToken} onChange={(event) => onAdminTokenChange(event.target.value)} placeholder="Enter PULSECRAFT_ADMIN_TOKEN" className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
+        <p className="mt-1.5 text-[11px] text-slate-500">Shared with Server Control Center and platform settings. Kept in app memory only.</p>
+      </section>
       {/* 1. Core Message -> Platform-Specific Variations Generator */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">

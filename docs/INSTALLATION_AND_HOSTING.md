@@ -225,7 +225,19 @@ docker compose logs -f
 
 ---
 
-## 6. Production Process Managers & Reverse Proxies
+## 6. GitHub Packages Container Image
+
+For the maintained multi-architecture image, use `ghcr.io/abdulraheemnohri/pulsecraft`. Copy `.env.example` to `.env.local`, configure your provider credentials locally, then run:
+
+```bash
+docker login ghcr.io
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+The Compose file mounts a named volume at `/app/data` so queue, settings, and publish logs survive container replacement. Never bake `.env.local`, OAuth tokens, or browser profiles into the image.
+
+## 7. Production Process Managers & Reverse Proxies
 
 ### PM2 (macOS / Linux / Windows)
 ```bash

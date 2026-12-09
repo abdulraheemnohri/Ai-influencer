@@ -6,6 +6,12 @@ All REST endpoints run under `/api/*` via Next.js App Router, and live audio str
 
 ## 1. System Health
 
+### `GET /api/server/control` (admin token required)
+Returns server runtime telemetry, storage writability, queue counts, and effective browser-assistance state. It does not expose secret values or filesystem paths.
+
+### `PUT /api/server/control` (admin token + same-origin required)
+Persists scheduler enablement, due-reminder enablement, browser-assistance request, queue limit, and publish-log retention. Environment-level secrets and process restart controls remain outside the web UI.
+
 ### `GET /api/health`
 Returns server uptime, configured AI provider & social OAuth key counts, and current backend scheduler queue metrics.
 
@@ -75,7 +81,8 @@ Reads, updates, or resets persistent server-side `ProjectControlConfig` (workspa
 
 | Endpoint | Method | Purpose |
 | :--- | :--- | :--- |
-| `/api/auth/platforms` | `GET` | Returns OAuth callback URIs, server credential readiness flags, and portal links |
+| `/api/auth/platforms` | `GET` | Returns OAuth callback URIs, server credential readiness flags, portal links, and persisted workspace platform policy |
+| `/api/auth/platforms` | `PUT` | Saves validated workspace publishing policy; connected states and connector credentials remain server-owned |
 | `/api/auth/platforms` | `POST` | Initiates PKCE OAuth 2.0 authorization URL generation or disconnects a platform |
 | `/api/auth/platforms/callback` | `GET` | Handles OAuth 2.0 callback state verification and code exchange |
 | `/api/auth/platforms/verify` | `POST` | Verifies active platform tokens, scopes, and rate-cap health |
@@ -96,3 +103,13 @@ Checks policy-cleared `Ready` posts against the configured workspace timezone, m
 
 ### `GET | POST | DELETE /api/scheduler/browser`
 Returns the local browser feature status, opens a platform page in the persistent Playwright profile, or closes the browser session. Requires `PULSECRAFT_BROWSER_AUTOMATION_ENABLED=true` for launch. Mutating browser actions are restricted to same-origin localhost requests. It does not fill or submit posts; creator action remains required.
+
+
+### Server-owned publishing policy
+
+The scheduler and publisher read platform authorization policy from the server-side state store. The browser cannot override queue contents, connection status, daily caps, or connector URLs by including them in a publish request. PUT /api/auth/platforms accepts editable policy fields only; connected states are set by connector flows, and webhook URLs/tokens are excluded from the policy persistence file. These settings are stored alongside queue state in the local JSON file.
+
+
+### Admin authorization for server mutations
+
+Use the exact `Authorization: Bearer <PULSECRAFT_ADMIN_TOKEN>` scheme for server-owned queue reads and mutations, publishing dispatch, manual confirmation/skip, due-reminder polling, schedule optimization, browser-assistance status/lifecycle, workspace settings reads/writes/reset, platform connection metadata, OAuth URL generation, direct connector credential management, platform verification, and disconnect operations. Mutating browser requests also require a same-origin `Origin` header. The Server Control Center, Scheduler, and Platform Connectors screens share the admin token in app memory; it is never returned by server APIs. Set the token in `.env.local` on the host and do not commit it.

@@ -2,14 +2,21 @@
 
 **Repository**: [github.com/abdulraheemnohri/Ai-influencer](https://github.com/abdulraheemnohri/Ai-influencer)
 
+**Current release target:** `0.2.0` (self-hosted application image).
+
 A full-stack **Next.js 15 (App Router) + custom Node.js HTTP/WebSocket server (`server.ts`)** creator operations studio built for influencers and social teams across 10 platforms: **Instagram, TikTok, YouTube, X, LinkedIn, Facebook, Threads, Pinterest, Snapchat, and Reddit**.
 
 ---
+
+## Distribution & Container Releases
+
+Versioned self-hosted container images are configured for publishing to GitHub Packages (GHCR): `ghcr.io/abdulraheemnohri/pulsecraft`. Merging a verified commit to `main` publishes `latest`; tag a verified commit with `vX.Y.Z` to add a semantic release tag. See [GHCR release and installation](./docs/GITHUB_PACKAGES_RELEASE.md).
 
 ## Documentation Index
 
 | Document | Contents |
 | :--- | :--- |
+| **[GitHub Packages Release](./docs/GITHUB_PACKAGES_RELEASE.md)** | Version tags, GHCR publishing, image installation, persistent storage, and package visibility |
 | **[Installation & Self-Hosting](./docs/INSTALLATION_AND_HOSTING.md)** | All package managers (`npm`, `bun`, `pnpm`, `yarn`), Node version managers (`nvm`, `fnm`, `volta`), Windows, macOS, Linux, Android Termux, Docker, Compose, PM2, `systemd`, Nginx, Caddy, and Cloud Run/Railway/Fly.io |
 | **[System Architecture](./docs/ARCHITECTURE.md)** | Next.js 15 + `server.ts` runtime, `/ws/live` WebSocket audio, Peak Traffic Schedule Optimizer & collision/stagger engine, Content Repurposer, Decisions API, and persistence model |
 | **[Backend API Reference](./docs/API_REFERENCE.md)** | Complete endpoint specifications for all `/api/ai/*`, `/api/scheduler/*`, `/api/settings`, `/api/auth/platforms*`, `/api/workflows/execute`, `/api/workspace/*`, `/api/health`, and `/ws/live` |

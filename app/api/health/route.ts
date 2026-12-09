@@ -4,6 +4,12 @@ import { getPublishLogs, getServerQueue, listSanitizedOAuthSessions } from '@/li
 
 export const BACKEND_API_CATALOG = [
   {
+    method: 'GET/PUT',
+    path: '/api/server/control',
+    category: 'Server Control',
+    description: 'Token-authorized runtime diagnostics and persisted scheduler/browser policy settings',
+  },
+  {
     method: 'GET',
     path: '/api/health',
     category: 'System',

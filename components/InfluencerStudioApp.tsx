@@ -28,6 +28,7 @@ import {
   Smartphone,
   Tablet,
   AlertTriangle,
+  Server,
 } from 'lucide-react';
 import LiteRtPanel from '@/components/LiteRtPanel';
 import DashboardPanel from '@/components/DashboardPanel';
@@ -42,6 +43,7 @@ import PlatformAuthPanel from '@/components/PlatformAuthPanel';
 import AiProvidersPanel from '@/components/AiProvidersPanel';
 import WorkspaceOpsPanel from '@/components/WorkspaceOpsPanel';
 import SettingsPanel from '@/components/SettingsPanel';
+import ServerControlCenter from '@/components/ServerControlCenter';
 import ConfigurationDock from '@/components/ConfigurationDock';
 import { detectScheduleCollisions } from '@/lib/schedule-engine';
 import { STUDIO_IMAGES } from '@/lib/studio-assets';
@@ -73,7 +75,6 @@ const NOTES_STORAGE_KEY = 'pulsecraft_notes_v1';
 const COMMENTS_STORAGE_KEY = 'pulsecraft_comments_v1';
 const SCHEDULE_STORAGE_KEY = 'pulsecraft_schedule_v1';
 const VOICE_STORAGE_KEY = 'pulsecraft_voice_v1';
-const AUTH_STORAGE_KEY = 'pulsecraft_platform_auths_v1';
 const WORKFLOWS_STORAGE_KEY = 'pulsecraft_workflows_v1';
 const PROVIDER_STORAGE_KEY = 'pulsecraft_default_provider_v1';
 const THEME_STORAGE_KEY = 'pulsecraft_theme_v1';
@@ -158,6 +159,12 @@ const NAV_ITEMS: Array<{
     icon: <Terminal className="h-4 w-4" />,
   },
   {
+    id: 'server',
+    label: 'Server Control',
+    shortLabel: 'Server',
+    icon: <Server className="h-4 w-4" />,
+  },
+  {
     id: 'settings',
     label: 'Settings',
     shortLabel: 'Settings',
@@ -181,11 +188,13 @@ const TABLET_RAIL_TABS: StudioTab[] = [
   'research',
   'media',
   'auth',
+  'server',
   'settings',
 ];
 
 export default function InfluencerStudioApp() {
   const [activeTab, setActiveTab] = useState<StudioTab>('dashboard');
+  const [serverAdminToken, setServerAdminToken] = useState('');
   const [screenMode, setScreenMode] = useState<ScreenViewMode>('auto');
   const [platform, setPlatform] = useState<SocialPlatform>('Instagram');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -223,8 +232,8 @@ export default function InfluencerStudioApp() {
     Promise.resolve().then(async () => {
       try {
         const [authRes, settingsRes] = await Promise.all([
-          fetch('/api/auth/platforms'),
-          fetch('/api/settings'),
+          fetch('/api/auth/platforms', { headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }),
+          fetch('/api/settings', { headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }),
         ]);
 
         if (settingsRes.ok && active) {
@@ -243,7 +252,9 @@ export default function InfluencerStudioApp() {
             clientSecretConfigured?: boolean;
           }>;
           aiProviderSecrets?: Array<{ envVar: string; configured?: boolean }>;
+          platformAuths?: PlatformAuthRecord[];
         };
+        if (active && Array.isArray(data.platformAuths)) setPlatformAuths(data.platformAuths);
         const oauthTotal = (data.platforms?.length || 0) * 2;
         const oauthReady =
           data.platforms?.reduce(
@@ -280,7 +291,7 @@ export default function InfluencerStudioApp() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [serverAdminToken]);
 
   useEffect(() => {
     let active = true;
@@ -344,17 +355,6 @@ export default function InfluencerStudioApp() {
           const parsed = JSON.parse(savedSchedule) as ScheduledPost[];
           if (Array.isArray(parsed) && parsed.length > 0) {
             setScheduledPosts(parsed);
-          }
-        }
-        const savedAuths = localStorage.getItem(AUTH_STORAGE_KEY);
-        if (savedAuths) {
-          const parsed = JSON.parse(savedAuths) as PlatformAuthRecord[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const mergedAuths = DEFAULT_PLATFORM_AUTHS.map((def) => {
-              const existing = parsed.find((p) => p.platform === def.platform);
-              return existing ? { ...def, ...existing } : def;
-            });
-            setPlatformAuths(mergedAuths);
           }
         }
         const savedWorkflows = localStorage.getItem(WORKFLOWS_STORAGE_KEY);
@@ -448,11 +448,17 @@ export default function InfluencerStudioApp() {
 
   const persistPlatformAuths = (next: PlatformAuthRecord[]) => {
     setPlatformAuths(next);
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
+    void fetch('/api/auth/platforms', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
+      body: JSON.stringify({ platformAuths: next }),
+    }).then(async (response) => {
+      if (!response.ok) throw new Error('Unable to persist platform policy settings.');
+      const data = await response.json() as { platformAuths?: PlatformAuthRecord[] };
+      if (Array.isArray(data.platformAuths)) setPlatformAuths(data.platformAuths);
+    }).catch((error: unknown) => {
+      console.error('[PulseCraft] Platform policy save failed:', error);
+    });
   };
 
   const persistWorkflows = (next: WorkflowDefinition[]) => {
@@ -484,7 +490,7 @@ export default function InfluencerStudioApp() {
       }
       void fetch('/api/settings', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
         body: JSON.stringify(next),
       }).catch(() => {});
       return next;
@@ -499,12 +505,12 @@ export default function InfluencerStudioApp() {
       const [settingsRes, queueRes] = await Promise.all([
         fetch('/api/settings', {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
           body: JSON.stringify(projectConfig),
         }),
         fetch('/api/scheduler/queue', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
           body: JSON.stringify({ action: 'sync', posts: scheduledPosts }),
         }),
       ]);
@@ -587,7 +593,7 @@ export default function InfluencerStudioApp() {
         persistScheduledPosts(parsed.scheduledPosts as ScheduledPost[]);
         void fetch('/api/scheduler/queue', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
           body: JSON.stringify({
             action: 'sync',
             posts: parsed.scheduledPosts,
@@ -624,10 +630,10 @@ export default function InfluencerStudioApp() {
       // ignore
     }
     await Promise.all([
-      fetch('/api/settings', { method: 'DELETE' }).catch(() => {}),
+      fetch('/api/settings', { method: 'DELETE', headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }).catch(() => {}),
       fetch('/api/scheduler/queue', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : {}) },
         body: JSON.stringify({ action: 'sync', posts: DEFAULT_SCHEDULED_POSTS }),
       }).catch(() => {}),
     ]);
@@ -1077,6 +1083,8 @@ export default function InfluencerStudioApp() {
                   brandVoice={brandVoice}
                   initialIdea={schedulerIdeaSeed}
                   platformAuths={platformAuths}
+                  adminToken={serverAdminToken}
+                  onAdminTokenChange={setServerAdminToken}
                   projectConfig={projectConfig}
                   onJumpToWorkspace={() => setActiveTab('workspace')}
                   onJumpToAuth={() => setActiveTab('auth')}
@@ -1118,6 +1126,8 @@ export default function InfluencerStudioApp() {
               {activeTab === 'auth' && (
                 <PlatformAuthPanel
                   platformAuths={platformAuths}
+                  adminToken={serverAdminToken}
+                  onAdminTokenChange={setServerAdminToken}
                   onUpdateAuths={persistPlatformAuths}
                 />
               )}
@@ -1143,8 +1153,11 @@ export default function InfluencerStudioApp() {
 
               {activeTab === 'litert' && <LiteRtPanel />}
 
+              {activeTab === 'server' && <ServerControlCenter adminToken={serverAdminToken} onAdminTokenChange={setServerAdminToken} />}
+
               {activeTab === 'settings' && (
                 <SettingsPanel
+                  adminToken={serverAdminToken}
                   platform={platform}
                   onChangePlatform={setPlatform}
                   brandVoice={brandVoice}
@@ -1439,6 +1452,7 @@ export default function InfluencerStudioApp() {
       )}
 
       <ConfigurationDock
+        adminToken={serverAdminToken}
         open={configDockOpen}
         onClose={() => setConfigDockOpen(false)}
         theme={theme}

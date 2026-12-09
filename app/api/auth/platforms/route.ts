@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import { BACKEND_API_CATALOG } from '@/app/api/health/route';
 import { getAiProvidersCatalog } from '@/lib/ai-providers';
+import { sanitizePlatformAuths } from '@/lib/platform-policy';
 import {
+  getEffectivePlatformAuths,
+  getServerPlatformAuths,
   listSanitizedDirectConnectors,
   listSanitizedOAuthSessions,
+  setServerPlatformAuths,
 } from '@/lib/server-store';
 import {
   DEFAULT_PLATFORM_AUTHS,
@@ -133,6 +138,7 @@ const PLATFORM_OAUTH_ENV: Record<SocialPlatform, PlatformOAuthMetaSpec> = {
 };
 
 export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const configuredAppUrl = (process.env.APP_URL || '').replace(/\/$/, '');
   const originUrl = req.nextUrl.origin.replace(/\/$/, '');
   const baseUrl = configuredAppUrl || originUrl;
@@ -188,7 +194,39 @@ export async function GET(req: NextRequest) {
       tokenBoundary: 'Server-only session store (zero tokens exposed to browser)',
     },
     platforms,
+    platformAuths: getEffectivePlatformAuths(),
     aiProviderSecrets,
     apiEndpoints: BACKEND_API_CATALOG,
   });
+}
+
+
+function authorized(req: NextRequest) {
+  return hasValidAdminToken(req.headers.get('authorization'));
+}
+
+export async function PUT(req: NextRequest) {
+  if (!authorized(req)) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  let sameOrigin = false;
+  try { sameOrigin = !!origin && new URL(origin).origin === req.nextUrl.origin; }
+  catch { sameOrigin = false; }
+  if (!sameOrigin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
+
+  try {
+    const body = (await req.json()) as { platformAuths?: unknown };
+    const safe = sanitizePlatformAuths(body.platformAuths, getServerPlatformAuths());
+    if (!safe) {
+      return NextResponse.json({ error: 'platformAuths must be an array.' }, { status: 400 });
+    }
+    setServerPlatformAuths(safe);
+    return NextResponse.json({ platformAuths: getEffectivePlatformAuths() });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Unable to save platform policy settings.' },
+      { status: 400 }
+    );
+  }
 }

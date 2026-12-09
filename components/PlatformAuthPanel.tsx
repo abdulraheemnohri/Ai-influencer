@@ -35,6 +35,8 @@ import type {
 interface PlatformAuthPanelProps {
   platformAuths: PlatformAuthRecord[];
   onUpdateAuths: (next: PlatformAuthRecord[]) => void;
+  adminToken: string;
+  onAdminTokenChange: (value: string) => void;
 }
 
 interface DirectConnectorMeta {
@@ -104,7 +106,10 @@ type DirectDraftMode = 'local_bridge' | 'webhook' | 'direct_token';
 export default function PlatformAuthPanel({
   platformAuths,
   onUpdateAuths,
+  adminToken,
+  onAdminTokenChange,
 }: PlatformAuthPanelProps) {
+  const adminAuthHeaders: Record<string, string> = adminToken ? { Authorization: `Bearer ${adminToken}` } : {};
   const [callbackUrl, setCallbackUrl] = useState('/api/auth/platforms/callback');
   const [originCallbackUrl, setOriginCallbackUrl] = useState('');
   const [serverMeta, setServerMeta] = useState<ServerOAuthMeta[]>([]);
@@ -150,7 +155,7 @@ export default function PlatformAuthPanel({
   const loadServerReadiness = useCallback(async () => {
     try {
       const [authRes, healthRes] = await Promise.all([
-        fetch('/api/auth/platforms'),
+        fetch('/api/auth/platforms', { headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined }),
         fetch('/api/health'),
       ]);
       if (authRes.ok) {
@@ -194,7 +199,7 @@ export default function PlatformAuthPanel({
     } catch {
       // ignore network error on metadata load
     }
-  }, []);
+  }, [adminToken]);
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -307,7 +312,7 @@ export default function PlatformAuthPanel({
     try {
       const res = await fetch('/api/auth/platforms/direct', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           platform: auth.platform,
           mode,
@@ -377,7 +382,7 @@ export default function PlatformAuthPanel({
       const allPlatforms = platformAuths.map((a) => a.platform);
       const res = await fetch('/api/auth/platforms/direct', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           platforms: allPlatforms,
           mode,
@@ -433,7 +438,8 @@ export default function PlatformAuthPanel({
           ? `&scopes=${encodeURIComponent(auth.scopes.join(','))}`
           : '';
       const res = await fetch(
-        `/api/auth/platforms/url?platform=${encodeURIComponent(auth.platform)}${scopeQuery}`
+        `/api/auth/platforms/url?platform=${encodeURIComponent(auth.platform)}${scopeQuery}`,
+        { headers: adminAuthHeaders }
       );
       const data = (await res.json()) as {
         url?: string;
@@ -504,7 +510,7 @@ export default function PlatformAuthPanel({
     try {
       const res = await fetch('/api/auth/platforms/verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders },
         body: JSON.stringify({
           platform: auth.platform,
           authRecord: auth,
@@ -528,7 +534,7 @@ export default function PlatformAuthPanel({
     try {
       const res = await fetch(
         `/api/auth/platforms/verify?platform=${encodeURIComponent(platform)}`,
-        { method: 'DELETE' }
+        { method: 'DELETE', headers: adminAuthHeaders }
       );
       if (res.ok) {
         updateRecord(platform, {
@@ -572,6 +578,11 @@ export default function PlatformAuthPanel({
 
   return (
     <div className="space-y-6">
+      <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0D1424]">
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Server admin token <span className="font-normal text-slate-500">(shared with Server Control Center)</span></label>
+        <input type="password" autoComplete="off" value={adminToken} onChange={(event) => onAdminTokenChange(event.target.value)} placeholder="Enter PULSECRAFT_ADMIN_TOKEN" className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
+        <p className="mt-1.5 text-[11px] text-slate-500">Held in app memory for this session. Required to save server-owned platform permissions.</p>
+      </section>
       {/* Header & OAuth-Free Quick Connector Bar */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1424] p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import {
   addToServerQueue,
   deleteServerQueuePost,
@@ -55,7 +56,8 @@ function sanitizePost(raw: unknown): ScheduledPost | null {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   return NextResponse.json({
     posts: getServerQueue(),
     logs: getPublishLogs(),
@@ -63,6 +65,11 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
   try {
     const body = (await req.json()) as {
       action?: 'sync' | 'enqueue';
@@ -122,6 +129,11 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
   try {
     const body = (await req.json()) as {
       id?: string;
@@ -167,6 +179,11 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
   const id = req.nextUrl.searchParams.get('id')?.trim();
   if (!id) {
     return NextResponse.json({ error: 'Post id query parameter is required.' }, { status: 400 });

@@ -1,13 +1,16 @@
 import {
   DEFAULT_PROJECT_CONFIG,
+  DEFAULT_PLATFORM_AUTHS,
   DEFAULT_SCHEDULED_POSTS,
   type DirectConnectorMode,
+  type PlatformAuthRecord,
   type ProjectControlConfig,
   type PublishLogEntry,
   type ScheduledPost,
   type SocialPlatform,
 } from '@/lib/studio-types';
 import { readPersistedSchedulerState, writePersistedSchedulerState } from '@/lib/scheduler-persistence';
+import { DEFAULT_SERVER_CONTROL_CONFIG, type ServerControlConfig } from '@/lib/server-control';
 
 export interface ServerOAuthSession {
   platform: SocialPlatform;
@@ -58,6 +61,8 @@ interface PulseCraftServerState {
   oauthSessions: Partial<Record<SocialPlatform, ServerOAuthSession>>;
   directConnectors: Partial<Record<SocialPlatform, DirectConnectorSession>>;
   projectConfig: ProjectControlConfig;
+  platformAuths: PlatformAuthRecord[];
+  serverControl: ServerControlConfig;
 }
 
 const globalForStore = globalThis as unknown as {
@@ -70,6 +75,8 @@ function persistStore(store: PulseCraftServerState): void {
     queue: store.queue,
     publishLogs: store.publishLogs,
     projectConfig: store.projectConfig,
+    platformAuths: store.platformAuths,
+    serverControl: store.serverControl,
   });
 }
 
@@ -79,6 +86,8 @@ function getStore(): PulseCraftServerState {
     globalForStore.__pulsecraftServerStore = {
       queue: Array.isArray(persisted?.queue) ? persisted.queue : [...DEFAULT_SCHEDULED_POSTS],
       publishLogs: Array.isArray(persisted?.publishLogs) ? persisted.publishLogs : [],
+      platformAuths: Array.isArray(persisted?.platformAuths) ? persisted.platformAuths : DEFAULT_PLATFORM_AUTHS.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined })),
+      serverControl: { ...DEFAULT_SERVER_CONTROL_CONFIG, ...persisted?.serverControl },
       oauthSessions: {},
       directConnectors: {},
       projectConfig: persisted?.projectConfig && typeof persisted.projectConfig === 'object'
@@ -90,6 +99,68 @@ function getStore(): PulseCraftServerState {
     globalForStore.__pulsecraftServerStore.directConnectors = {};
   }
   return globalForStore.__pulsecraftServerStore;
+}
+
+export function getServerControlConfig(): ServerControlConfig {
+  return { ...getStore().serverControl };
+}
+
+export function setServerControlConfig(config: ServerControlConfig): ServerControlConfig {
+  const store = getStore();
+  // Never lower the configured limit below the number of posts already stored.
+  store.serverControl = { ...config, maxQueueItems: Math.max(config.maxQueueItems, store.queue.length) };
+  persistStore(store);
+  return { ...store.serverControl };
+}
+
+export function getServerPlatformAuths(): PlatformAuthRecord[] {
+  return getStore().platformAuths.map((item) => ({ ...item, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined }));
+}
+
+export function setServerPlatformAuths(next: PlatformAuthRecord[]): PlatformAuthRecord[] {
+  const store = getStore();
+  // Connector URLs and credentials are not part of workspace policy persistence.
+  store.platformAuths = next.map((item) => ({ ...item, webhookUrl: undefined, scopes: [...item.scopes], availableScopes: item.availableScopes ? [...item.availableScopes] : undefined }));
+  persistStore(store);
+  return getServerPlatformAuths();
+}
+
+export function getEffectivePlatformAuths(): PlatformAuthRecord[] {
+  const policies = getServerPlatformAuths();
+  const oauthSessions = listSanitizedOAuthSessions();
+  const directConnectors = listSanitizedDirectConnectors();
+
+  return policies.map((policy) => {
+    const oauth = oauthSessions[policy.platform];
+    if (oauth?.hasAccessToken && policy.status !== 'Revoked') {
+      return {
+        ...policy,
+        status: 'Connected (OAuth)' as const,
+        accountHandle: oauth.accountHandle || policy.accountHandle,
+        scopes: [...oauth.scopes],
+        lastVerifiedAt: oauth.connectedAt,
+      };
+    }
+
+    const direct = directConnectors[policy.platform];
+    if (direct && policy.status !== 'Revoked') {
+      const status = direct.mode === 'webhook'
+        ? 'Connected (Webhook)' as const
+        : direct.mode === 'local_bridge'
+          ? 'Connected (Local Bridge)' as const
+          : 'Connected (Direct)' as const;
+      return {
+        ...policy,
+        status,
+        connectorMode: direct.mode,
+        accountHandle: direct.accountHandle || policy.accountHandle,
+        webhookUrl: direct.webhookUrl,
+        lastVerifiedAt: direct.connectedAt,
+      };
+    }
+
+    return policy;
+  });
 }
 
 export function getServerProjectConfig(): ProjectControlConfig {
@@ -121,7 +192,7 @@ export function getServerQueue(): ScheduledPost[] {
 
 export function setServerQueue(next: ScheduledPost[]): ScheduledPost[] {
   const store = getStore();
-  store.queue = [...next];
+  store.queue = [...next].slice(0, store.serverControl.maxQueueItems);
   persistStore(store);
   return [...store.queue];
 }
@@ -130,7 +201,8 @@ export function addToServerQueue(items: ScheduledPost[]): ScheduledPost[] {
   const store = getStore();
   const existingIds = new Set(store.queue.map((p) => p.id));
   const fresh = items.filter((item) => !existingIds.has(item.id));
-  store.queue = [...fresh, ...store.queue];
+  const availableSlots = Math.max(0, store.serverControl.maxQueueItems - store.queue.length);
+  store.queue = [...fresh.slice(0, availableSlots), ...store.queue];
   persistStore(store);
   return [...store.queue];
 }
@@ -160,7 +232,7 @@ export function getPublishLogs(): PublishLogEntry[] {
 
 export function appendPublishLogs(entries: PublishLogEntry[]): PublishLogEntry[] {
   const store = getStore();
-  store.publishLogs = [...entries, ...store.publishLogs].slice(0, 50);
+  store.publishLogs = [...entries, ...store.publishLogs].slice(0, store.serverControl.publishLogRetention);
   persistStore(store);
   return [...store.publishLogs];
 }

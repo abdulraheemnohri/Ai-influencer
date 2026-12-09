@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import {
   getServerProjectConfig,
   resetServerProjectConfig,
@@ -49,7 +50,8 @@ function sanitizeProjectConfigPatch(
   return patch;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   return NextResponse.json({
     config: getServerProjectConfig(),
     updatedAt: new Date().toISOString(),
@@ -57,6 +59,12 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  let sameOrigin = false;
+  try { sameOrigin = !!origin && new URL(origin).origin === req.nextUrl.origin; }
+  catch { sameOrigin = false; }
+  if (!sameOrigin) return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   try {
     const body = (await req.json()) as Record<string, unknown>;
     const patch = sanitizeProjectConfigPatch(body);
@@ -82,7 +90,13 @@ export async function POST(req: NextRequest) {
   return PUT(req);
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  let sameOrigin = false;
+  try { sameOrigin = !!origin && new URL(origin).origin === req.nextUrl.origin; }
+  catch { sameOrigin = false; }
+  if (!sameOrigin) return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   const config = resetServerProjectConfig();
   return NextResponse.json({
     config,

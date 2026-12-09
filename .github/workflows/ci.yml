@@ -2,7 +2,7 @@ name: PulseCraft CI
 
 on:
   push:
-    branches: [main, feature/manual-publish-browser-automation]
+    branches: [main, feature/manual-publish-browser-automation, feature/server-owned-publishing-policy]
   pull_request:
     branches: [main]
 
@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 24.12.0
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       - name: Unit tests
@@ -31,16 +31,32 @@ jobs:
       - name: Lint changed scheduler code
         run: >-
           npx eslint
-          app/api/scheduler/browser/route.ts
           app/api/scheduler/manual/route.ts
           app/api/scheduler/notifications/route.ts
+          app/api/scheduler/optimize/route.ts
+          app/api/scheduler/browser/route.ts
           app/api/scheduler/publish/route.ts
           app/api/scheduler/queue/route.ts
+          app/api/auth/platforms/route.ts
+          app/api/auth/platforms/direct/route.ts
+          app/api/auth/platforms/url/route.ts
+          app/api/auth/platforms/verify/route.ts
+          app/api/settings/route.ts
+          components/InfluencerStudioApp.tsx
           components/SchedulerPanel.tsx
           lib/server-store.ts
           lib/scheduler-persistence.ts
           lib/scheduler-time.ts
+          lib/platform-policy.ts
+          lib/admin-auth.ts
+          lib/server-control.ts
+          app/api/server/control/route.ts
+          components/ServerControlCenter.tsx
+          components/SettingsPanel.tsx
+          components/ConfigurationDock.tsx
+          tests/server-control.test.ts
           tests/scheduler-time.test.ts
+          tests/platform-policy.test.ts
       - name: Full repository lint (advisory)
         run: npm run lint
         continue-on-error: true
@@ -49,3 +65,6 @@ jobs:
         env:
           GEMINI_API_KEY: ci-placeholder
           APP_URL: http://localhost:3000
+
+      - name: Container image build smoke test
+        run: docker build --platform linux/amd64 --build-arg APP_URL=http://localhost:3000 -t pulsecraft:ci .

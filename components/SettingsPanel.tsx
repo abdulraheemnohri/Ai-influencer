@@ -45,6 +45,7 @@ interface SettingsPanelProps {
   onSyncServerState: () => Promise<{ ok: boolean; message: string }>;
   onResetWorkspaceDefaults: () => Promise<void>;
   platformAuths: PlatformAuthRecord[];
+  adminToken: string;
   onJumpToTab: (tab: StudioTab) => void;
 }
 
@@ -127,6 +128,7 @@ export default function SettingsPanel({
   onSyncServerState,
   onResetWorkspaceDefaults,
   platformAuths,
+  adminToken,
   onJumpToTab,
 }: SettingsPanelProps) {
   const [callbackUrl, setCallbackUrl] = useState('/api/auth/platforms/callback');
@@ -147,7 +149,7 @@ export default function SettingsPanel({
     setLoading(true);
     try {
       const [authRes, provRes] = await Promise.all([
-        fetch('/api/auth/platforms'),
+        fetch('/api/auth/platforms', { headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined }),
         fetch('/api/ai/providers'),
       ]);
       if (authRes.ok) {
@@ -179,7 +181,7 @@ export default function SettingsPanel({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [adminToken]);
 
   useEffect(() => {
     Promise.resolve().then(() => {

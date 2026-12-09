@@ -1,19 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerProjectConfig, getServerQueue, updateServerQueuePost } from '@/lib/server-store';
+import { hasValidAdminToken } from '@/lib/admin-auth';
+import { getServerControlConfig, getServerPlatformAuths, getServerProjectConfig, getServerQueue, updateServerQueuePost } from '@/lib/server-store';
 import { scheduledInstant } from '@/lib/scheduler-time';
-import { DEFAULT_PLATFORM_AUTHS, type ScheduledPost } from '@/lib/studio-types';
+import type { ScheduledPost } from '@/lib/studio-types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   const origin = req.headers.get('origin');
   if (!origin || new URL(origin).origin !== req.nextUrl.origin) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   }
   try {
+    const serverControl = getServerControlConfig();
+    if (!serverControl.schedulerEnabled || !serverControl.dueRemindersEnabled) {
+      return NextResponse.json({ dueCount: 0, duePosts: [], posts: getServerQueue(), disabled: true, reason: 'Scheduler or due reminders are disabled in Server Control Center.' });
+    }
     const config = getServerProjectConfig();
     const now = Date.now();
+    const platformAuths = getServerPlatformAuths();
     const queue = getServerQueue();
     const dailyCounts = new Map<string, number>();
     for (const existing of queue) {
@@ -29,7 +36,7 @@ export async function POST(req: NextRequest) {
       if (post.status !== 'Ready') continue;
       if (post.manualPublishState === 'confirmed' || post.manualPublishState === 'skipped' ||
           post.manualPublishState === 'awaiting_creator' || post.manualPublishState === 'opened') continue;
-      const auth = DEFAULT_PLATFORM_AUTHS.find((item) => item.platform === post.platform);
+      const auth = platformAuths.find((item) => item.platform === post.platform);
       if (!auth || auth.status === 'Revoked' || auth.allowWorkflowPublish === false ||
           auth.approvalMode === 'Read-Only Monitor') continue;
       const instant = scheduledInstant(post.scheduledAt, config.timezone || 'UTC');

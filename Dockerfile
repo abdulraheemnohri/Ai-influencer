@@ -1,0 +1,24 @@
+FROM node:24.12-alpine
+
+RUN apk add --no-cache libc6-compat
+
+WORKDIR /app
+ENV PORT=3000
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+ARG APP_URL=http://localhost:3000
+
+COPY package.json package-lock.json ./
+ENV NODE_ENV=development
+RUN npm ci --include=dev --no-audit --no-fund
+
+COPY . .
+ENV NODE_ENV=production
+RUN GEMINI_API_KEY="build-placeholder" APP_URL="$APP_URL" npm run build
+
+RUN mkdir -p /app/data /app/.next/cache && chown -R node:node /app/data /app/.next
+USER node
+
+EXPOSE 3000
+VOLUME ["/app/data"]
+
+CMD ["node_modules/.bin/tsx", "server.ts"]

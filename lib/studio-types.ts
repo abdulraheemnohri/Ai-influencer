@@ -25,6 +25,7 @@ export type StudioTab =
   | 'providers'
   | 'workspace'
   | 'litert'
+  | 'server'
   | 'settings';
 
 export interface PlatformSpec {

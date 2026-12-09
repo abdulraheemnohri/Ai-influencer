@@ -15,6 +15,7 @@ PulseCraft follows a strict server-side secret boundary: **API keys and OAuth cl
 
 | Variable | Required? | Purpose |
 | :--- | :--- | :--- |
+| `PULSECRAFT_ADMIN_TOKEN` | **Required for Server Control** | Authenticates local and remote Server Control Center and platform-policy writes. Generate with `openssl rand -hex 32`; never commit it. |
 | `GEMINI_API_KEY` | **Required** | Powers Gemini Strategy Copilot, Hashtag AI, Decisions API, Engagement Monitor, Trends, Media & Live Audio |
 | `APP_URL` | Recommended | Base URL used for OAuth callbacks (e.g., `http://localhost:3000` locally or your HTTPS domain in production) |
 | `OPENAI_API_KEY` | Optional | Enables OpenAI models in AI Providers & Workflows |

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasValidAdminToken } from '@/lib/admin-auth';
 import {
   getDirectConnectorSession,
   listSanitizedDirectConnectors,
@@ -22,13 +23,20 @@ function isValidHttpUrl(raw: string): boolean {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
   return NextResponse.json({
     connectors: listSanitizedDirectConnectors(),
   });
 }
 
 export async function POST(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  let sameOrigin = false;
+  try { sameOrigin = !!origin && new URL(origin).origin === req.nextUrl.origin; }
+  catch { sameOrigin = false; }
+  if (!sameOrigin) return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   try {
     const body = (await req.json()) as {
       platform?: SocialPlatform;
@@ -162,6 +170,12 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!hasValidAdminToken(req.headers.get('authorization'))) return NextResponse.json({ error: 'Server admin token required.' }, { status: 403 });
+  const origin = req.headers.get('origin');
+  let sameOrigin = false;
+  try { sameOrigin = !!origin && new URL(origin).origin === req.nextUrl.origin; }
+  catch { sameOrigin = false; }
+  if (!sameOrigin) return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   const platform = req.nextUrl.searchParams.get('platform') as
     | SocialPlatform
     | null;
