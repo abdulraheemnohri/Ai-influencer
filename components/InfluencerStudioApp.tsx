@@ -232,7 +232,7 @@ export default function InfluencerStudioApp() {
     Promise.resolve().then(async () => {
       try {
         const [authRes, settingsRes] = await Promise.all([
-          fetch('/api/auth/platforms'),
+          fetch('/api/auth/platforms', { headers: serverAdminToken ? { Authorization: `Bearer ${serverAdminToken}` } : undefined }),
           fetch('/api/settings'),
         ]);
 
@@ -291,7 +291,7 @@ export default function InfluencerStudioApp() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [serverAdminToken]);
 
   useEffect(() => {
     let active = true;
