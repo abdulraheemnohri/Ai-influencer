@@ -3,13 +3,13 @@ FROM node:24.12-alpine
 RUN apk add --no-cache libc6-compat
 
 WORKDIR /app
-ENV NODE_ENV=production
 ENV PORT=3000
 
 COPY package.json ./
-RUN npm install --no-audit --no-fund
+RUN npm install --include=dev --no-audit --no-fund
 
 COPY . .
+ENV NODE_ENV=production
 RUN npm run build
 
 RUN mkdir -p /app/data && chown -R node:node /app
