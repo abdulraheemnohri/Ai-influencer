@@ -43,6 +43,8 @@ jobs:
         run: npm run build
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+          GEMINI_API_KEY: ci-placeholder
+          APP_URL: http://localhost:3000
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
