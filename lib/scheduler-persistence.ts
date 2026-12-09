@@ -6,7 +6,8 @@ import type { PlatformAuthRecord, ProjectControlConfig, PublishLogEntry, Schedul
 export interface PersistedSchedulerState {
   queue?: ScheduledPost[];
   publishLogs?: PublishLogEntry[];
-  projectConfig?: ProjectControlConfig;\n  platformAuths?: PlatformAuthRecord[];
+  projectConfig?: ProjectControlConfig;
+  platformAuths?: PlatformAuthRecord[];
 }
 
 const dataFile = process.env.PULSECRAFT_DATA_FILE || join(process.cwd(), 'data', 'scheduler-state.json');
