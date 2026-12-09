@@ -52,6 +52,14 @@ function sanitizePost(raw: unknown): ScheduledPost | null {
       typeof obj.optimalWindowLabel === 'string'
         ? obj.optimalWindowLabel
         : undefined,
+    manualPublishState:
+      obj.manualPublishState === 'awaiting_creator' || obj.manualPublishState === 'opened' || obj.manualPublishState === 'confirmed' || obj.manualPublishState === 'skipped'
+        ? obj.manualPublishState
+        : undefined,
+    manualPublishNotifiedAt:
+      typeof obj.manualPublishNotifiedAt === 'string' ? obj.manualPublishNotifiedAt : undefined,
+    manualPublishConfirmedAt:
+      typeof obj.manualPublishConfirmedAt === 'string' ? obj.manualPublishConfirmedAt : undefined,
   };
 }
 
