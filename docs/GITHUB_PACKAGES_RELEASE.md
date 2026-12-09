@@ -51,6 +51,10 @@ PULSECRAFT_DATA_FILE=/app/data/scheduler-state.json
 
 Back up this volume before upgrades. OAuth tokens, webhook credentials, and browser session profiles are intentionally not included in the JSON settings backup; reconnect them after restore as needed.
 
+## Server Control Center access
+
+Set `PULSECRAFT_ADMIN_TOKEN` in `.env.local` before starting the container. Generate a unique token with `openssl rand -hex 32`. Enter that value in the Server Control Center UI; the browser keeps it in memory only. The API requires this token for both localhost and remote access, preventing spoofed `Host` headers from bypassing the access gate.
+
 ## Registry notes
 
 - Registry: GitHub Container Registry (`ghcr.io`)
